@@ -37,7 +37,7 @@ function Get-OMDisabledDestination {
     param(
         [parameter(ValueFromPipelineByPropertyName)]
         [ValidateSet('Display', 'Email')]
-        [string]$Output,
+        [string]$Output = 'Display',
 
         [parameter(ValueFromPipelineByPropertyName)]
         [string]$SMTPFrom = ('DisabledMonitor_{0}@domain.tld' -f $env:COMPUTERNAME),
@@ -61,12 +61,14 @@ function Get-OMDisabledDestination {
         [switch]$ShowProgress
     )
 
+    Write-Verbose -Message 'Retrieving printer list'
     $AllPrinters            = Get-OMPrinterList -Filter *
 
     if ($ShowProgress) {
         $CurrentCounter     = 0
     }
 
+    Write-Verbose -Message 'Checking printers for Enabled/Disabled state'
     $DisabledPrinters       = foreach ($Printer in $AllPrinters) {
         if ($ShowProgress) {
             $CurrentCounter ++
@@ -81,7 +83,7 @@ function Get-OMDisabledDestination {
             }
         }
 
-        Get-OMPrinterConfiguration -PrinterName $Printer -Property Enable |
+        Get-OMPrinterConfiguration -Printer $Printer -Property Enable |
             Where-Object Enable -eq 'n' |
             Select-Object -ExpandProperty Printer
     }
@@ -102,6 +104,9 @@ function Get-OMDisabledDestination {
     {1}
 '@ -f $DisabledPrinters.Count, ($DisabledPrinters -join [System.Environment]::NewLine)
             Send-MailMessage @SMTPSplat
+        }
+        else {
+            $DisabledPrinters
         }
     }
     else {

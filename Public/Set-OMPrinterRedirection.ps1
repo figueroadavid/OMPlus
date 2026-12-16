@@ -5,18 +5,18 @@ function Set-OMPrinterRedirection {
         .DESCRIPTION
             Uses the dccswitch.exe command to redirect the printer to another destination.
             It can also turn off the redirection that was previously done.
-        .PARAMETER PrinterName
+        .PARAMETER Printer
             The name of the printer to redirect (or reset)
         .PARAMETER AltPrinter
             The name of the target printer to send jobs to
         .PARAMETER Reset
             This switch is used to turn off the redirection, and send the jobs back to the original printer
         .EXAMPLE
-            PS C:\> Set-OMPrinterRedirection-PrinterName Printer01 -AltPrinter Printer02
+            PS C:\> Set-OMPrinterRedirection -Printer Printer01 -AltPrinter Printer02
 
             This redirects any print jobs sent to Printer01 and sends those jobs to Printer02
         .EXAMPLE
-            PS C:\> Set-OMPrinterRedirection -PrinterName Printer01 -Reset
+            PS C:\> Set-OMPrinterRedirection -Printer Printer01 -Reset
 
             This undoes the redirection in the previous example, and the jobs sent to Printer01
             will again flow to Printer01
@@ -28,7 +28,8 @@ function Set-OMPrinterRedirection {
     [cmdletbinding(SupportsShouldProcess)]
     param(
         [parameter(Mandatory, ValueFromPipelineByPropertyName)]
-        [string]$PrinterName,
+        [Alias('PrinterName')]
+        [string]$Printer,
 
         [parameter(Mandatory, ValueFromPipelineByPropertyName, ParameterSetName = 'switch')]
         [string]$AltPrinter,
@@ -51,12 +52,12 @@ function Set-OMPrinterRedirection {
         }
         'TRN'  {
             $PrimaryMPS  = Get-Content -Path ([system.io.path]::combine($env:OMHome, 'system', 'receiveHosts'))
-            Write-Warning -Message 'On a transform server; printers should only be redirected on the primary MPS: {0}' -f $PrimaryMPS
+            Write-Warning -Message ('On a transform server; printers should only be redirected on the primary MPS: {0}' -f $PrimaryMPS)
             return 
         }
         'BKP' {
             $PrimaryMPS  = Get-Content -Path ([system.io.path]::combine($env:OMHome, 'system', 'pingMaster'))
-            Write-Warning -Message 'On the secondary MPS server, printers should only be redirected on the primary MPS: {0}' -f $PrimaryMPS
+            Write-Warning -Message ('On the secondary MPS server, printers should only be redirected on the primary MPS: {0}' -f $PrimaryMPS)
             return 
         }
         default {
@@ -67,12 +68,12 @@ function Set-OMPrinterRedirection {
 
     switch ($PSCmdlet.ParameterSetName) {
         'reset' {
-            $ArgString    = '{0} none' -f $PrinterName
-            $PSCmdMessage = 'Resetting the destination for {0}' -f $PrinterName
+            $ArgString    = '{0} none' -f $Printer
+            $PSCmdMessage = 'Resetting the destination for {0}' -f $Printer
         }
         'switch' {
-            $ArgString    = '{0} {1}' -f $PrinterName, $AltPrinter
-            $PSCmdMessage = 'Redirecting print jobs sent to {0} to {1} instead' -f $PrinterName, $AltPrinter
+            $ArgString    = '{0} {1}' -f $Printer, $AltPrinter
+            $PSCmdMessage = 'Redirecting print jobs sent to {0} to {1} instead' -f $Printer, $AltPrinter
         }
     }
 
@@ -116,9 +117,9 @@ If you really want to do this, rerun the command with the -ReallyDoIt switch
         [void]$message.AppendLine('')
         [void]$message.AppendLine('Debugging information:')
         [void]$message.AppendLine(('DCCSwitchPath = {0}' -f [io.path]::Combine($env:OMHOME, 'bin', 'dccswitch.exe')))
-        [void]$message.AppendLine(('OMSystemPath = {0}' -f $OMVariables.System))
+        [void]$message.AppendLine(('OMSystemPath = {0}' -f [io.path]::Combine($env:OMHOME, 'System')))
         [void]$message.AppendLine(('ParameterSetName = {0}' -f $PSCmdlet.ParameterSetName))
-        [void]$message.AppendLine(('PrinterName = {0}' -f $PrinterName))
+        [void]$message.AppendLine(('Printer = {0}' -f $Printer))
         switch ($PSCmdlet.ParameterSetName) {
             'reset' {
                 [void]$message.AppendLine('Reset switch specified')

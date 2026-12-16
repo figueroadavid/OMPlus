@@ -6,14 +6,14 @@ Function Get-OMPrinterConfiguration {
             The utility reads the configuration file from the printer directory and converts the information
             into a PSCustomObject.
         .EXAMPLE 
-            PS C:\> Get-OMPrinterConfiguration -PrinterName Printer01
+            PS C:\> Get-OMPrinterConfiguration -Printer Printer01
             Printer   IPAddress    TCPPort LPRPort
             -------   ---------    ------- -------
             Printer01 10.0.0.1     9100    none
-
+ 
         .EXAMPLE
-            PS C:\> Get-OMPrinterConfiguration -PrinterName Printer01 -Property all
-
+            PS C:\> Get-OMPrinterConfiguration -Printer Printer01 -Property all
+ 
             Printer          : Printer01
             Mode             : termserv
             IPAddress        : 10.0.0.1
@@ -65,22 +65,22 @@ Function Get-OMPrinterConfiguration {
             EM               : none
             PT               : none
             PD               : n
-
+ 
         .EXAMPLE
-            PS C:\>Get-OMPrinterConfiguration -PrinterName Printer1, Printer2 -Property Mode, URL
-
+            PS C:\>Get-OMPrinterConfiguration -Printer Printer1, Printer2 -Property Mode, URL
+ 
             Printer                         Mode                        URL
             -------                         ----                        ---
             Printer1                        termserv                    http://10.0.0.1
             Printer2                        termserv                    http://10.0.0.2
             Printer3                        netprint                    none
-
-        .PARAMETER PrinterName
+ 
+        .PARAMETER Printer
             The name of the printer(s) to retrieve the configuration from
-
+ 
         .PARAMETER Property
             The list of properties to return from the printer objects queried
-
+ 
         .INPUTS
             [string]
         .OUTPUTS
@@ -91,27 +91,17 @@ Function Get-OMPrinterConfiguration {
             automatically added containing the printer name.
             The printer's name is always added as a property to the return object.
     #>
-    [cmdletbinding()]
+    [CmdletBinding()]
     param(
-        [parameter(Mandatory)]
-        [ArgumentCompleter({
-            param($commandName, $parameterName, $wordToComplete, $commandAst, $fakeBoundParameters)
-                Get-OMPrinterList |
-                Where-Object { $_ -like "$WordToComplete*"} |
-                Sort-Object |
-                Foreach-Object {
-                    [Management.Automation.CompletionResult]::new(
-                        $_,
-                        $_,
-                        [Management.Automation.CompletionResultType]::ParameterValue,
-                        ('PrinterName: {0}' -f $_ )
-                    )
-                }
-        })]
-        [string[]]$PrinterName,
-
-        [parameter(ValueFromPipelineByPropertyName)]
-        [ValidateSet('All', 'Mode','Device','Stty','Filter','User_Filter','Def_form','Form','Accept',
+        # Pipeline-enabled, so output from other commands with a Printer or PrinterName property can be piped in
+        [Parameter(Mandatory, ValueFromPipeline, ValueFromPipelineByPropertyName)]
+        [Alias('PrinterName')]
+        [ValidateNotNullOrEmpty()]
+        [string[]]$Printer,
+ 
+        # IPAddress, TCPPort and LPRPort are not keys in the file; they are read from Device
+        [Parameter()]
+        [ValidateSet('All', 'Mode','Device','IPAddress','TCPPort','LPRPort','Stty','Filter','User_Filter','Def_form','Form','Accept',
         'Accepttime','Acceptreason','Enable','Enabletime','Enablereason','Metering',
         'Model','Filebreak','Copybreak','Banner','Lf_crlf','Close_delay','Writetime',
         'Opentime','Purgetime','Draintime','Terminfo','Pcap','URL','CMD1','Comments',
@@ -120,59 +110,87 @@ Function Get-OMPrinterConfiguration {
         'PG','LG','DC','CP','RT','EM','PT','PD','LZ','CA','RX','OP', '*')]
         [string[]]$Property = 'Device'
     )
-
-    if ($env:OMHOME) {
-        Write-Verbose -Message 'On OMPlus server, continue'
-    }
-    else {
-        Write-Warning -Message 'Not on OMPlus server, unable to do anything'
-        return 
-    }
-
-
-    if ($Property -contains 'All' -or $Property -contains '*') {
-        $AllProperties = $true
-    }
-
-    foreach ($Printer in $PrinterName) {
-        $originalPrinterName = $printer
-        $Printer = Get-OMCaseSensitivePrinterName -PrinterName $Printer
-
-        if ($null -eq $printer) {
-            Write-Warning -Message ('The printer ({0}) does not exist; skipping this printer' -f $originalPrinterName)
-            continue 
+ 
+    begin {
+        if (-not $env:OMHOME -or -not (Test-Path -Path ([System.IO.Path]::Combine($env:OMHOME, 'printers')))) {
+            throw 'Not on an OMPlus server, unable to do anything'
         }
-        $ConfigPath = [IO.Path]::Combine($env:OMHOME, 'printers', $Printer, 'configuration')
-        $Config = Get-Content -Path $ConfigPath -ErrorAction Stop
-
-        $Output = [pscustomobject]@{
-            Printer = $Printer
+ 
+        # Initialised explicitly: an unset variable would be read from the caller's scope
+        $AllProperties = $Property -contains 'All' -or $Property -contains '*'
+ 
+        # Asking for IPAddress, TCPPort or LPRPort means reading the Device line
+        $WantedKeys = [System.Collections.Generic.HashSet[string]]::new([string[]]$Property, [System.StringComparer]::OrdinalIgnoreCase)
+        if ($WantedKeys.Contains('IPAddress') -or $WantedKeys.Contains('TCPPort') -or $WantedKeys.Contains('LPRPort')) {
+            [void]$WantedKeys.Add('Device')
         }
-
-        $Config | ForEach-Object {
-            $null = $_ -match '^(?<KeyName>\w+):\s(?<ValueName>.*)$'
-            if ($Matches.KeyName -in $Property -or $AllProperties ) {
-                if ($Matches.KeyName -eq 'Device') {
-                    $IPAddress, $TCPPort = $Matches.ValueName.split('!')
-                    Add-Member -InputObject $Output -MemberType NoteProperty -Name 'IPAddress' -Value $IPAddress
-                    if ($TCPPort -match '^\d+$') {
-                        Add-Member -InputObject $Output -MemberType NoteProperty -Name 'TCPPort' -Value $TCPPort
-                        Add-Member -InputObject $Output -MemberType NoteProperty -Name 'LPRPort' -Value 'none'
+    }
+ 
+    process {
+        foreach ($Device in $Printer) {
+            $originalPrinter = $Device
+            $Device          = Get-OMCaseSensitivePrinterName -Printer $Device.Trim()
+ 
+            if ($null -eq $Device) {
+                Write-Warning -Message ('The printer ({0}) does not exist; skipping this printer' -f $originalPrinter)
+                continue
+            }
+ 
+            $ConfigPath = [System.IO.Path]::Combine($env:OMHOME, 'printers', $Device, 'configuration')
+            try {
+                $Config = Get-Content -LiteralPath $ConfigPath -ErrorAction Stop
+            }
+            catch {
+                Write-Error -Message ('Could not read the configuration for {0} ({1}): {2}' -f $Device, $ConfigPath, $_.Exception.Message)
+                continue   # one unreadable printer does not stop the others
+            }
+ 
+            # Ordered hashtable, turned into an object once at the end (faster than Add-Member per property)
+            $Output = [ordered]@{ Printer = $Device }
+ 
+            foreach ($Line in $Config) {
+                # Lines that are not "Key: value" are skipped; without this check, $Matches would still hold the
+                # previous line's match and that key would be added a second time
+                if ($Line -notmatch '^(?<KeyName>\w+):\s?(?<ValueName>.*)$') {
+                    continue
+                }
+                $Key   = $Matches.KeyName
+                $Value = $Matches.ValueName.Trim()
+ 
+                if (-not ($AllProperties -or $WantedKeys.Contains($Key))) {
+                    continue
+                }
+ 
+                if ($Key -eq 'Device') {
+                    # Device is <ip>!<port> for TCP printers and <ip>!<queue name> for LPR printers
+                    $IPAddress, $Port = $Value.Split('!', 2)
+                    $Output['IPAddress'] = $IPAddress
+                    if ($Port -match '^\d+$') {
+                        $Output['TCPPort'] = [int]$Port
+                        $Output['LPRPort'] = 'none'
                     }
                     else {
-                        Add-Member -InputObject $Output -MemberType NoteProperty -Name 'TCPPort' -Value 515
-                        Add-Member -InputObject $Output -MemberType NoteProperty -Name 'LPRPort' -Value $TCPPort
+                        $Output['TCPPort'] = 515     # LPR/LPD port
+                        $Output['LPRPort'] = $Port
                     }
                 }
-                elseif( $Matches.KeyName -eq 'AcceptTime' -or $Matches.KeyName -eq 'EnableTime' ) {
-                    $thisDateTime = [System.DateTimeOffset]::FromUnixTimeSeconds($Matches.ValueName)
-                    Add-Member -InputObject $Output -MemberType NoteProperty -Name $Matches.KeyName -Value $thisDateTime
+                elseif ($Key -eq 'Accepttime' -or $Key -eq 'Enabletime') {
+                    # Stored as Unix seconds (e.g. 001796417177); keep the raw text if it is not a number
+                    $Seconds = 0L
+                    if ([long]::TryParse($Value, [ref]$Seconds)) {
+                        $Output[$Key] = [System.DateTimeOffset]::FromUnixTimeSeconds($Seconds)
+                    }
+                    else {
+                        $Output[$Key] = $Value
+                    }
                 }
                 else {
-                    Add-Member -InputObject $Output -MemberType NoteProperty -Name $Matches.KeyName -Value $Matches.ValueName
+                    $Output[$Key] = $Value
                 }
             }
+ 
+            [pscustomobject]$Output
         }
-        $Output
     }
 }
+ 

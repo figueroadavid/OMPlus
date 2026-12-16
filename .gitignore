@@ -1,1 +1,8 @@
 \.vscode
+# Real site names and subnets; keep out of git
+Deprecated/SubNetLocations.json
+# Old copies of scripts
+Public/Remove-OMEPR.txt
+Public/Remove-OMPDuplicateEPR.txt
+# Old copy of the tests
+Tests/omplus-tests.zip

@@ -107,7 +107,7 @@ function Show-OMPlusHealthCheck {
                     }
                 }
                 else {
-                    Write-Warning -Message 'The output data does not match the expected format.  That data is: {0}' -f $_
+                    Write-Warning -Message ('The output data does not match the expected format.  That data is: {0}' -f $_)
                 }
             } | Format-Table -AutoSize
         }
@@ -270,7 +270,8 @@ function Show-OMPlusHealthCheck {
                 }
             }
 
-            if ($IncludeImportantJobCounts -and -not $IncludeImportantJobCounts) {
+            # IncludeAllJobCounts already covers these statuses
+            if ($IncludeImportantJobCounts -and -not $IncludeAllJobCounts) {
                 if ($RunLocal) {
                     & $GetImportantJobCounts
                 }

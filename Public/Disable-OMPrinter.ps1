@@ -1,14 +1,14 @@
-Function Disable-OMPPrinter {
+Function Disable-OMPrinter {
     <#
     .SYNOPSIS
         Disables a printer in OMPlus
     .DESCRIPTION
         Uses dccdisable.exe to disable printers in OMPlus
     .EXAMPLE
-        PS C:\> Enable-OMPrinter -PrinterName PRINTER01,PRINTER02
+        PS C:\> Enable-OMPrinter -Printer PRINTER01,PRINTER02
 
         Disables PRINTER01, and PRINTER02
-    .PARAMETER PrinterName
+    .PARAMETER Printer
         The list of printers to disable
     .PARAMETER IntervalInMS
         The delay between disabling printers to keep the CPU usage reasonably low.
@@ -25,21 +25,8 @@ Function Disable-OMPPrinter {
     [cmdletbinding()]
     param(
         [parameter(Mandatory, ValueFromPipelineByPropertyName)]
-        [ArgumentCompleter({
-            param($commandName, $parameterName, $wordToComplete, $commandAst, $fakeBoundParameters)
-                Get-OMPrinterList -Filter * |
-                Where-Object { $_ -like "$WordToComplete*"} |
-                Sort-Object |
-                Foreach-Object {
-                    [Management.Automation.CompletionResult]::new(
-                        $_,
-                        $_,
-                        [Management.Automation.CompletionResultType]::ParameterValue,
-                        ('PrinterName: {0}' -f $_ )
-                    )
-                }
-        })]
-        [string[]]$PrinterName,
+        [Alias('PrinterName')]
+        [string[]]$Printer,
 
         [parameter(ValueFromPipelineByPropertyName)]
         [ValidateRange(100,10000)]
@@ -50,37 +37,44 @@ Function Disable-OMPPrinter {
     )
 
     begin {
+        $ServerRole = Get-OMServerRole
+        if ($ServerRole -notmatch 'MPS|BKP') {
+            throw 'The server is not an OMPlus Master Print Server'
+        }
+
         $PrinterList = Get-OMPrinterList -Filter *
         if ($ShowProgress) {
-            $PrinterNameCount = $PrinterName.Count
+            $PrinterCount = $Printer.Count
             $CurrentCount = 0
         }
         $DCCdisable = [io.path]::combine( $env:OMHOME, 'bin', 'dccdisable.exe' )
     }
 
     process {
-        foreach ($printer in $PrinterName) {
-            $Printer = Get-OMCaseSensitivePrinterName -PrinterName $Printer
+        foreach ($Name in $Printer) {
+            # dccdisable is case-sensitive, so use the name as OMPlus stored it (exact names only, no wildcards)
+            $Device = $PrinterList | Where-Object { $_ -eq $Name.Trim() } | Select-Object -First 1
+            if (-not $Device) { $Device = $Name }   # not found: reported and skipped below
             if ($ShowProgress) {
                 $CurrentCount ++
                 $ProgSplat = @{
-                    Activity        = 'Disabling {0}' -f $Printer
-                    status          = '{0} of {1}' -f $CurrentCounter, $PrinterNameCount
-                    PercentComplete = [math]::Round( $CurrentCount/$PrinterNameCount * 100, [MidpointRounding]::AwayFromZero)
+                    Activity        = 'Disabling {0}' -f $Device
+                    status          = '{0} of {1}' -f $CurrentCounter, $PrinterCount
+                    PercentComplete = [math]::Round( $CurrentCount/$PrinterCount * 100, [MidpointRounding]::AwayFromZero)
                 }
                 Write-Progress @ProgSplat
             }
-            if ($Printer -in $PrinterList) {
+            if ($Device -in $PrinterList) {
                 $ProcSplat = @{
                     FilePath        = $DCCDisable
-                    ArgumentList    = '-d {0}' -f $Printer
+                    ArgumentList    = '-d {0}' -f $Device
                     Wait            = $true
                     WindowStyle     = 'Hidden'
                 }
                 Start-Process @ProcSplat -Verb RunAs
             }
             else {
-                $Message = 'Printer: {0} is not a valid printer for this system; skipping' -f $Printer
+                $Message = 'Printer: {0} is not a valid printer for this system; skipping' -f $Device
                 Write-Warning -Message $Message
                 continue
             }

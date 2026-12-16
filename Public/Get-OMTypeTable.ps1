@@ -93,7 +93,7 @@ Function Get-OMTypeTable {
         the XML to output the desired type.  The driver names are case-sensitive because
         they are used in XPath queries.  The function pre-populates driver names using
         powershell functions in order to help guarantee the driver name is spelled correctly.
-
+ 
         Some drivers such as the Zebra drivers do not have configurations in the types.conf file
         so nothing is returned for those.
     .PARAMETER DriverType
@@ -106,110 +106,91 @@ Function Get-OMTypeTable {
             * Media Types
     .PARAMETER SortBy
         This determines if the returned data should be sorted by the name or the ID
-
+ 
     #>
-    [cmdletbinding()]
+    [CmdletBinding()]
     param(
-        [parameter(Mandatory)]
-        [ArgumentCompleter({
-            param($commandName, $parameterName, $wordToComplete, $commandAst, $fakeBoundParameters)
-                $Script:OMDrivers.Keys |
-                Where-Object { $_ -like "$WordToComplete*"} |
-                Sort-Object |
-                Foreach-Object {
-                    [Management.Automation.CompletionResult]::new(
-                        $_,
-                        $_,
-                        [Management.Automation.CompletionResultType]::ParameterValue,
-                        ('Driver Type: {0}' -f $_ )
-                    )
-                }
-        })]
+        # Alias DriverName: the help examples use -DriverName
+        [Parameter(Mandatory)]
+        [Alias('DriverName')]
+        [ValidateNotNullOrEmpty()]
         [string]$DriverType,
-
-        [parameter()]
-        [ValidateSet('Trays','PaperSizes','MediaTypes')]
+ 
+        # Alias DisplayType: New-OMEPR and its argument completers call -DisplayType
+        [Parameter()]
+        [Alias('DisplayType')]
+        [ValidateSet('Trays', 'PaperSizes', 'MediaTypes')]
         [string]$Display = 'Trays',
-
-        [parameter()]
-        [ValidateSet('Name','ID')]
+ 
+        [Parameter()]
+        [ValidateSet('Name', 'ID')]
         [string]$SortBy = 'Name'
     )
-    
-    $ServerRole = Get-OMServerRole 
+ 
+    # throw (not a warning and return): an empty result would look like "this driver has no trays",
+    # and callers such as New-OMEPR would quietly write empty fields
+    $ServerRole = Get-OMServerRole
     switch ($ServerRole) {
         'MPS' {
-            $TypesConf = [system.io.path]::combine($env:OMHome,'system', 'types.conf')
+            $TypesConfPath = [System.IO.Path]::Combine($env:OMHOME, 'system', 'types.conf')
         }
-        'TRN'  {
-            $Message = 'On Transform server, the types.conf list is not available'
-            Write-Warning -Message $Message 
-            return 
+        'TRN' {
+            throw 'On Transform server, the types.conf list is not available'
         }
         'BKP' {
-            Write-Warning -Message 'On the secondary MPS server, this list is not available'
-            return 
+            throw 'On the secondary MPS server, this list is not available'
         }
         default {
-            Write-Warning -Message 'Not on an OMPlus server'
-            return 
+            throw 'Not on an OMPlus server'
         }
     }
-
-
-    $DriverNames = (Get-OMDriverNames).keys
-    If ($DriverNames.Contains($DriverType) ) {
-        $DriversWithConfigInformation = Select-Xml -Xml $TypesConf -XPath '/OMPLUS/PTYPE' |
-        Select-Object -ExpandProperty node | Select-Object -ExpandProperty name
-
-        if ($DriverType -in $DriversWithConfigInformation) {
-            Write-Verbose -Message 'DriverType is in the list of driver types recognized by the system'
-        }
-        else {
-            Write-Warning -Message 'DriverType is in the list of driver types recognized by the system, however there is no configuration information for it.  This is typical for printers like the Zebra models'
-            return
-        }
+ 
+    $DriverNames = @((Get-OMDriverNames).Keys)
+    # An invalid driver is an error (as the help says); a valid driver with no types.conf entry is not
+    if ($DriverNames -notcontains $DriverType) {
+        throw ('The supplied DriverType is not valid.  The available drivers are:{0}{1}' -f
+            [Environment]::NewLine, (($DriverNames | Sort-Object) -join [Environment]::NewLine))
     }
-    else {
-        $Message = 'The supplied DriverType is not valid.  The available drivers are:{0}{1}' -f $Script:CRLF, ($DriverNames -join "`r`n")
-        Write-Warning -Message $Message
+ 
+    # Select-Xml -Xml expects a loaded XML document; a file path goes to -Path
+    $DriversWithConfigInformation = @(Select-Xml -Path $TypesConfPath -XPath '/OMPLUS/PTYPE' |
+        ForEach-Object { $_.Node.name })
+ 
+    # XPath is case-sensitive, so use the exact spelling from types.conf. A case-insensitive check alone
+    # would pass 'lexupdv2' and then silently return nothing.
+    $ExactName = $DriversWithConfigInformation | Where-Object { $_ -eq $DriverType } | Select-Object -First 1
+    if (-not $ExactName) {
+        Write-Warning -Message 'DriverType is in the list of driver types recognized by the system, however there is no configuration information for it.  This is typical for printers like the Zebra models'
         return
     }
-
-    $XPath = '/OMPLUS/PTYPE[@name="{0}"]/' -f $DriverType
-
-    switch ($Display) {
-        'Trays' {
-            switch ($SortBy) {
-                'Name' { $SortType = 'TrayName' }
-                'ID'   { $SortType = 'TrayID' }
-            }
-            $XPath  = '{0}/{1}' -f $XPath, 'TRAYS/TRAY'
-            $Trays  = Select-Xml -Xml $TypesConf -XPath $XPath | Select-object -ExpandProperty node |
-                        Select-Object -Property @{n='TrayName';e={$_.'#text'}},@{n='TrayID';e={[int]::Parse($_.id)}}
-
-            $Trays | Sort-Object -Property $SortType
-        }
-        'PaperSizes' {
-            switch ($SortBy) {
-                'Name' { $SortType = 'PaperSizeName' }
-                'ID'   { $SortType = 'PaperSizeID' }
-            }
-            $XPath  = '{0}/{1}' -f $XPath,'PSIZE/PAPER'
-            $Paper = Select-XML -XML $TypesConf -XPath $XPath | Select-Object -ExpandProperty Node |
-                        Select-Object -Property @{n='PaperSizeName';e={($_.'#text').Trim()}},@{n='PaperSizeID';e={[int]::Parse($_.id)}}
-
-            $Paper | Sort-Object -Property $SortType
-        }
-        'MediaTypes' {
-            switch ($SortBy) {
-                'Name' { $SortType = 'MediaTypeName' }
-                'ID'   { $SortType = 'MediaTypeID' }
-            }
-            $XPath  = '{0}/{1}' -f $XPath,'MTYPE/MEDIA'
-            $Media = Select-XML -XML $TypesConf -XPath $XPath | Select-Object -ExpandProperty Node |
-                        Select-Object -Property @{n='MediaTypeName';e={($_.'#text').Trim()}},@{n='MediaTypeID';e={[int]::Parse($_.id)}}
-            $Media | Sort-Object -Property $SortType
-        }
+    if ($ExactName -cne $DriverType) {
+        Write-Verbose -Message ('Using the types.conf spelling "{0}" for "{1}"' -f $ExactName, $DriverType)
     }
+    Write-Verbose -Message 'DriverType is in the list of driver types recognized by the system'
+ 
+    # Element path, name property and ID property for each dataset
+    $Definition = switch ($Display) {
+        'Trays'      { @{ Path = 'TRAYS/TRAY';  Name = 'TrayName';      ID = 'TrayID' } }
+        'PaperSizes' { @{ Path = 'PSIZE/PAPER'; Name = 'PaperSizeName'; ID = 'PaperSizeID' } }
+        'MediaTypes' { @{ Path = 'MTYPE/MEDIA'; Name = 'MediaTypeName'; ID = 'MediaTypeID' } }
+    }
+    # Single '/' between the driver and the element path (a doubled '//' searches all descendants)
+    $XPath    = '/OMPLUS/PTYPE[@name="{0}"]/{1}' -f $ExactName, $Definition.Path
+    $SortType = if ($SortBy -eq 'ID') { $Definition.ID } else { $Definition.Name }
+ 
+    Select-Xml -Path $TypesConfPath -XPath $XPath |
+        ForEach-Object {
+            $Node = $_.Node
+            $Id   = 0
+            if (-not [int]::TryParse($Node.id, [ref]$Id)) {
+                Write-Warning -Message ('Skipping "{0}": its id "{1}" is not a number' -f $Node.'#text', $Node.id)
+                return   # inside ForEach-Object: skips this item only
+            }
+            [pscustomobject]@{
+                $Definition.Name = ([string]$Node.'#text').Trim()
+                $Definition.ID   = $Id
+            }
+        } |
+        Sort-Object -Property $SortType
 }
+ 

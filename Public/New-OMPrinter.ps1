@@ -9,12 +9,11 @@ Function New-OMPrinter {
     .EXAMPLE
         PS C:\> $PrintSplat = @{
             IsTesting 				= $true
-            PrinterName 			= 'TestPrinter'
+            Printer 			= 'TestPrinter'
             IPAddress 				= '10.0.4.112'
-            Port					= 9100
+            TCPPort					= 9100
             Comment 				= 'Beaker'
             HasInternalWebServer 	= $true
-            ForceWebServer 			= $true
             PurgeTime 				= 45
             PageLimit 				= 5
             Notes 					= 'Test Notes'
@@ -33,21 +32,21 @@ Function New-OMPrinter {
             InsertMissingFF 		= $true
         }
         PS C:\> New-OMPrinter @PrintSplat
-        D:\Plustech\OMPlus\Server\\bin\lpadmin.exe -pTESTPRINTER -v10.0.4.112!9100 -omode="termserv" -opurgetime=45
+        D:\OMPlus\Server\bin\lpadmin.exe -pTESTPRINTER -v10.0.4.112!9100 -omode="termserv" -opurgetime=45
         -ourl="http://10.0.4.112" -ometering=5000 -oPcap="c:\temp\test.pcap" -opagelimit=5 -onoteinfo="Test Notes" -z
         -owritetime=60 -ocmnt="Beaker" -obanner -oform="Letter" -olfc -onocopybreak -osupport="Support Notes"
-        -omode="termserv" -ofilesometimes -onofilebreak -oPTomstandard.js
+        -ofilesometimes -onofilebreak -momstandard.js
 
         This example inputs many different parameters and outputs the intended command line (because we are using
         the IsTesting parameter)
     .INPUTS
         [string]
-        [IPAddress]
         [int]
         [switch]
         [bool]
 
     .OUTPUTS
+        [pscustomobject]
         [string]
 
     .NOTES
@@ -61,7 +60,7 @@ Function New-OMPrinter {
 
         This script was built referencing the OMPlus Delivery Manager PDF from PlusTechnologies
 
-    .PARAMETER PrinterName
+    .PARAMETER Printer
         This is the name of the printer to create
 
     .PARAMETER IPAddress
@@ -70,7 +69,7 @@ Function New-OMPrinter {
         The script checks if the passed value is a legitimate IP Address.  If it is not, then it checks if the supplied
         value is a resolvable name, and it throws an error if it is a name and is not resolvable.
 
-    .PARAMETER Port
+    .PARAMETER TCPPort
         This is the TCP Port to use for printing on the newly created printer.
         It defaults to standard TCP/IP printing on port 9100
 
@@ -80,21 +79,27 @@ Function New-OMPrinter {
     .PARAMETER Comment
         This is the optional comment for the printer.
 
+    .PARAMETER LandingZone
+        This is the landing zone for the printer. It defaults to 'none'
+        If LZ is specified then the CA must also be specified.
+
+    .PARAMETER CardAddress
+        This is the card address for the landing zone.  This is usually the ip address of the printer,
+        but it could also be the IP address of the ethernet card reader attached to the printer that handles authentication.
+        If CardAddress is specified, but LandingZone is not, it will be ignored.
+
     .PARAMETER HasInternalWebServer
         This is used to flag the printer as having a supporting web page.
-        If a CustomURL is not supplied, the script will test for port 80 (http://<ipaddress>) and if that fails,
-        it will attempt port 443 (https://<ipaddress>), and if that fails, a warning is written and nothing is added for it.
-        However, if -ForceWebServer is specified, it will add it as http even though the port is not
-        responding when the script is run.
+        If a CustomURL is not supplied, the script will add it for port 80 (http://<ipaddress>) unless UseHTTPSforIntWebSrv is specified.
+        If the UseHTTPSforIntWebSrv is specified, the script will use HTTPS instead of HTTP.
 
     .PARAMETER CustomURL
         If the HasInternalWebServer switch is used, and this parameter is provided, this will be inserted as
         the URL to use for accessing the print server.  No validation is done against this CustomURL
-
-    .PARAMETER ForceWebServer
-        If the HasInternalWebServer switch is used and the print server is down/not responding, and this switch
-        is used, the printer will be configured with a URL of http://<ipaddress> despite failing validation.
-
+    
+    .PARAMETER UseHTTPSforIntWebSrv
+        This causes the switch for HasInternalWebServer to use HTTPS instead of HTTP.
+    
     .PARAMETER UseEpicFormat
         This converts printer names to upper case and replaces any spaces with hyphens.  This helps the name
         to conform to Epic requirements.
@@ -174,366 +179,388 @@ Function New-OMPrinter {
     .PARAMETER InsertMissingFF
         Inserts a form feed at the end of a file if there is not one there already
 
+    .PARAMETER RX
+        Applies an overlay for prescription printing
+        The 3 options are
+        y - Yes
+        n - No (default)
+        s - Selectively apply; this is primarily used for printing prescriptions on plain paper.
+
     .PARAMETER IsTesting
         Used to test the output of the script.  It will generate the command line and output it, but not
         actually execute it.
 
-    .PARAMETER UseEpicFormat
-        Converts the supplied printername to UPPERCASE, and replaces any spaces in the name with underscores (_)
-        This switch overrides UseEpicFormat
+    .PARAMETER IsFullTesting
+        This shows all the bound parameters during testing
 
     .PARAMETER AllowMixedCase
         Allows the user to supply a printername in mixed case, otherwise, the printername is automatically converted
         to all UPPERCASE
     #>
-    [cmdletbinding(SupportsShouldProcess)]
+    [CmdletBinding(SupportsShouldProcess)]
     param(
-        [parameter(Mandatory, ValueFromPipelineByPropertyName)]
-        [string]$PrinterName,
+        [Parameter(Mandatory, ValueFromPipelineByPropertyName)]
+        [ValidateNotNullOrEmpty()]
+        [Alias('PrinterName')]
+        [string]$Printer,
 
-        [parameter(Mandatory, ValueFromPipelineByPropertyName)]
+        [Parameter(Mandatory, ValueFromPipelineByPropertyName)]
+        [ValidateNotNullOrEmpty()]
         [ValidateScript({
-            if ($_ -is [ipaddress]) {
-                $true
+            if ([string]::IsNullOrWhiteSpace($_)) {
+                throw ('The IP address cannot be null or empty')
             }
-            else {
-                try {
-                    $null = [net.dns]::GetHostByName($_)
-                    $true
-                }
-                catch {
-                    $Message = 'Could not resolve the ip address for {0}' -f $_
-                    Write-Warning -Message $Message
-                    $false
-                }
+            $parsed = $null
+            if ([ipaddress]::TryParse($_, [ref]$parsed)) { 
+                return $true 
+            }
+            try {
+                $null = [System.Net.Dns]::GetHostEntry($_)
+                return $true
+            }
+            catch {
+                throw ('Could not resolve the IP address for "{0}"' -f $_)
             }
         })]
         [string]$IPAddress,
 
-        [parameter(ValueFromPipelineByPropertyName)]
-        [ValidateRange(0,65535)]
+        [Parameter(ValueFromPipelineByPropertyName)]
+        [Alias('Port')]
+        [ValidateRange(1, 65535)]
         [int]$TCPPort = 9100,
 
-        [parameter(ValueFromPipelineByPropertyName)]
+        [Parameter(ValueFromPipelineByPropertyName)]
         [string]$LPRPort,
 
-        [parameter(ValueFromPipelineByPropertyName)]
-        [ArgumentCompleter({
-            param($commandName, $parameterName, $wordToComplete, $commandAst, $fakeBoundParameters)
-                Get-ChildItem -Path $env:OMModel | Select-object -ExpandProperty 'BaseName' |
-                Where-Object { $_ -like "$WordToComplete*"} |
-                Sort-Object |
-                Foreach-Object {
-                    [Management.Automation.CompletionResult]::new(
-                        $_,
-                        $_,
-                        [Management.Automation.CompletionResultType]::ParameterValue,
-                        ('Model: {0}' -f $_ )
-                    )
-                }
-        })]
+        [Parameter(ValueFromPipelineByPropertyName)]
         [string]$Model,
 
-        [parameter(ValueFromPipelineByPropertyName)]
+        [Parameter(ValueFromPipelineByPropertyName)]
         [string]$Comment,
 
-        [parameter(ValueFromPipelineByPropertyName)]
+        [Parameter(ValueFromPipelineByPropertyName)]
         [switch]$HasInternalWebServer,
 
-        [parameter(ValueFromPipelineByPropertyName)]
+        [Parameter(ValueFromPipelineByPropertyName)]
+        [switch]$UseHTTPSforIntWebSrv,
+
+        [Parameter(ValueFromPipelineByPropertyName)]
         [string]$CustomURL,
 
-        [parameter(ValueFromPipelineByPropertyName)]
-        [switch]$ForceWebServer,
-
-        [parameter(ValueFromPipelineByPropertyName)]
-        [ValidateSet('termserv','netprint','pipe','windows','ipp','telnet','alttelnet',
-                        'ftp','web','pager','fax','email','system','omplus','lpplus','directory',
-                        'reptdist','ecivprinter','Virtual','scsi','parallel','serial')]
+        [Parameter(ValueFromPipelineByPropertyName)]
+        [ValidateSet('termserv', 'netprint', 'pipe', 'windows', 'ipp', 'telnet', 'alttelnet',
+                     'ftp', 'web', 'pager', 'fax', 'email', 'system', 'omplus', 'lpplus', 'directory',
+                     'reptdist', 'ecivprinter', 'Virtual', 'scsi', 'parallel', 'serial')]
         [string]$Mode = 'termserv',
 
-        [parameter(ValueFromPipelineByPropertyName)]
+        [Parameter(ValueFromPipelineByPropertyName)]
         [Alias('z')]
         [switch]$DoNotValidate,
 
-        [parameter(ValueFromPipelineByPropertyName)]
+        [Parameter(ValueFromPipelineByPropertyName)]
+        [ValidateRange(0, [int]::MaxValue)]
         [int]$PurgeTime,
 
-        [parameter(ValueFromPipelineByPropertyName)]
+        [Parameter(ValueFromPipelineByPropertyName)]
+        [ValidateRange(0, [int]::MaxValue)]
         [int]$PageLimit,
 
-        [parameter(ValueFromPipelineByPropertyName)]
+        [Parameter(ValueFromPipelineByPropertyName)]
         [string]$Notes,
 
-        [parameter(ValueFromPipelineByPropertyName)]
+        [Parameter(ValueFromPipelineByPropertyName)]
         [string]$SupportNotes,
 
-        [parameter(ValueFromPipelineByPropertyName)]
+        [Parameter(ValueFromPipelineByPropertyName)]
+        [ValidateRange(0, [int]::MaxValue)]
         [int]$WriteTimeout,
 
-        [parameter(ValueFromPipelineByPropertyName)]
+        [Parameter(ValueFromPipelineByPropertyName)]
         [string]$TranslationTable,
 
-        [parameter(ValueFromPipelineByPropertyName)]
-        [ArgumentCompleter({
-            param($commandName, $parameterName, $wordToComplete, $commandAst, $fakeBoundParameters)
-                Get-ChildItem -Path $env:OMForms | Select-Object -ExpandProperty BaseName |
-                Where-Object { $_ -like "$WordToComplete*"} |
-                Sort-Object |
-                Foreach-Object {
-                    [Management.Automation.CompletionResult]::new(
-                        $_,
-                        $_,
-                        [Management.Automation.CompletionResultType]::ParameterValue,
-                        ('FormType: {0}' -f $_ )
-                    )
-                }
-        })]
+        [Parameter(ValueFromPipelineByPropertyName)]
         [string]$FormType,
 
-        [parameter(ValueFromPipelineByPropertyName)]
+        [Parameter(ValueFromPipelineByPropertyName)]
         [string]$PCAPPath,
 
-        [parameter(ValueFromPipelineByPropertyName)]
-        [ValidateScript({ Test-Path -path $_ })]
+        [Parameter(ValueFromPipelineByPropertyName)]
+        [ValidateScript({ Test-Path -Path $_ })]
         [string]$UserFilterPath,
 
-        [parameter(ValueFromPipelineByPropertyName)]
-        [ValidateScript({ Test-Path -path $_ })]
+        [Parameter(ValueFromPipelineByPropertyName)]
+        [ValidateScript({ Test-Path -Path $_ })]
         [string]$Filter2,
 
-        [parameter(ValueFromPipelineByPropertyName)]
-        [ValidateScript({ Test-Path -path $_ })]
+        [Parameter(ValueFromPipelineByPropertyName)]
+        [ValidateScript({ Test-Path -Path $_ })]
         [string]$Filter3,
 
-        [parameter(ValueFromPipelineByPropertyName)]
+        [Parameter(ValueFromPipelineByPropertyName)]
+        [ValidateRange(0, [int]::MaxValue)]
         [int]$CPSMetering,
 
-        [parameter(ValueFromPipelineByPropertyName)]
+        [Parameter(ValueFromPipelineByPropertyName)]
         [bool]$Banner,
 
-        [parameter(ValueFromPipelineByPropertyName)]
+        [Parameter(ValueFromPipelineByPropertyName)]
         [Alias('lfc')]
         [bool]$LFtoCRLF,
 
-        [parameter(ValueFromPipelineByPropertyName)]
+        [Parameter(ValueFromPipelineByPropertyName)]
         [bool]$CopyBreak,
 
-        [parameter(ValueFromPipelineByPropertyName)]
+        [Parameter(ValueFromPipelineByPropertyName)]
         [bool]$FileBreak,
 
+        [Parameter(ValueFromPipelineByPropertyName)]
+        [Alias('LZ')]
+        [string]$LandingZone = 'none',
+
         [parameter(ValueFromPipelineByPropertyName)]
+        [ValidateScript({
+            if ([string]::IsNullOrWhiteSpace($_)) {
+                return $true
+            }
+            $parsed = $null
+            if ([ipaddress]::TryParse($_, [ref]$parsed)) { 
+                return $true 
+            }
+            try {
+                $null = [System.Net.Dns]::GetHostEntry($_)
+                return $true
+            }
+            catch {
+                throw ('Could not resolve the IP address for "{0}"' -f $_)
+            }
+        })]
+        [Alias('CA')]
+        [string]$CardAddress,
+
+        [Parameter(ValueFromPipelineByPropertyName)]
         [Alias('filesometimes')]
         [switch]$InsertMissingFF,
 
-        [parameter(ValueFromPipelineByPropertyName)]
+        [Parameter(ValueFromPipelineByPropertyName)]
+        [ValidateSet('n','y','s')]
+        [string]$RX = 'n',
+
+        [Parameter(ValueFromPipelineByPropertyName)]
         [switch]$IsTesting,
 
-        [parameter(ValueFromPipelineByPropertyName)]
+        [Parameter(ValueFromPipelineByPropertyName)]
         [switch]$IsFullTesting,
 
-        [parameter(ValueFromPipelineByPropertyName)]
+        [Parameter(ValueFromPipelineByPropertyName)]
         [switch]$UseEpicFormat,
 
-        [parameter(ValueFromPipelineByPropertyName)]
+        [Parameter(ValueFromPipelineByPropertyName)]
         [switch]$AllowMixedCase
     )
 
-    Begin {
-
-        $ServerRole = Get-OMServerRole 
+    begin {
+        # ---- One-time environment checks. Use throw (not return) so the whole command stops. ----
+        $ServerRole = Get-OMServerRole
         switch ($ServerRole) {
             'MPS' {
-                Write-Verbose -Message 'On PrimaryMPS, proceeding'
+                Write-Verbose -Message 'On primary MPS, proceeding'
             }
-            'TRN'  {
-                $PrimaryMPS  = Get-Content -Path ([system.io.path]::combine($env:OMHome, 'system', 'receiveHosts'))
-                Write-Warning -Message 'On a transform server; printers should only be created on the primary MPS: {0}' -f $PrimaryMPS
-                return 
+            'TRN' {
+                $PrimaryMPS = Get-Content -Path ([System.IO.Path]::Combine($env:OMHOME, 'system', 'receiveHosts'))
+                throw ('On a transform server; printers should only be created on the primary MPS: {0}' -f ($PrimaryMPS -join ', '))
             }
             'BKP' {
-                $PrimaryMPS  = Get-Content -Path ([system.io.path]::combine($env:OMHome, 'system', 'pingMaster'))
-                Write-Warning -Message 'On the secondary MPS server, printers should only be created on the primary MPS: {0}' -f $PrimaryMPS
-                return 
+                $PrimaryMPS = Get-Content -Path ([System.IO.Path]::Combine($env:OMHOME, 'system', 'pingMaster'))
+                throw ('On the secondary MPS; printers should only be created on the primary MPS: {0}' -f ($PrimaryMPS -join ', '))
             }
             default {
-                Write-Warning -Message 'Not on an OMPlus server'
-                return 
+                throw 'Not on an OMPlus server'
             }
         }
-    
+
+        $LPAdmin = [System.IO.Path]::Combine($env:OMHOME, 'bin', 'lpadmin.exe')
+        if (-not (Test-Path -Path $LPAdmin)) {
+            throw ('lpadmin.exe not found at {0}' -f $LPAdmin)
+        }
+
+        # Elevation is checked once here instead of a UAC prompt per printer.
+        $Principal = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
+        $IsAdmin = $Principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+
+        # Cache lookups once rather than per pipeline item.
+        # Same source as the Model ArgumentCompleter, so completion and validation always agree.
+        $ValidModels = (Get-ChildItem -Path ([System.IO.Path]::Combine($env:OMHOME, 'model'))).name
+        $ExistingPrinters = [System.Collections.Generic.HashSet[string]]::new(
+            [string[]]@(Get-OMPrinterList), [System.StringComparer]::OrdinalIgnoreCase)
+    }
+
+    process {
+        # ---- Everything per printer lives here, so pipeline input works. ----
         if ($IsFullTesting) {
             $PSBoundParameters
         }
 
-        if ($AllowMixedCase -or $UseEpicFormat) {
-            Write-Verbose -Message '$AllowMixedCase supplied, printernames will not be converted'
-        }
-        else {
-            $PrinterName = $PrinterName.ToUpper()
-        }
-
+        # Name normalisation
+        $Name = $Printer.Trim()
         if ($UseEpicFormat) {
-            Write-Verbose -Message 'Set name to Upper case, and replace spaces with hyphens; this overrides AllowMixedCase'
-            $PrinterName = $PrinterName.ToUpper().Replace(' ', '-')
+            Write-Verbose -Message 'UseEpicFormat: upper-casing and replacing spaces with hyphens'
+            $Name = $Name.ToUpper().Replace(' ', '-')
+        }
+        elseif (-not $AllowMixedCase) {
+            $Name = $Name.ToUpper()
         }
 
-        if ($Model) {
-            $ValidModels = Get-ChildItem -Path ([System.IO.Path]::combine($env:OMHOME, 'model')) | Select-Object -ExpandProperty BaseName
-            if ($Model -in $ValidModels) {
-                $Message = 'Model "{0}" is a valid type' -f $Model
-                Write-Verbose -Message $Message
-            }
-            else {
-                $Message = 'Model "{0}" is not a valid type.{1}ValidTypes are:{2}' -f $Model, $CRLF,($ValidModels -join $CRLF)
-                throw $Message
-            }
+        if ($Name -match '[\s"!]') {
+            Write-Error -Message ('Printer name "{0}" contains a space, double quote or "!"; use -UseEpicFormat or rename it' -f $Name)
+            return   # skips this item only
         }
 
-        if ($Notes) {
-            if ($Notes.Contains('"')) {
-                $Notes = $Notes.Replace('"', "'")
-                Write-Warning -Message 'The Notes parameter contains a double-quote, replacing it with a single quote'
-            }
-        }
-
-        if ($SupportNotes) {
-            if ($SupportNotes.Contains('"')) {
-                $SupportNotes = $SupportNotes.Replace('"', "'")
-                Write-Warning -Message 'The SupportNotes parameter contains a double-quote, replacing it with a single quote'
-            }
-        }
-        if ($Comment) {
-            if ($Comment.Contains('"')) {
-                $Comment = $Comment.Replace('"', "'")
-                Write-Warning -Message 'The Comment parameter contains a double-quote, replacing it with a single quote'
-            }
-        }
-        if ($PCAPPath) {
-            if ($PCAPPath.Contains('"')) {
-                $PCAPPath = $PCAPPath.Replace('"', '')
-                Write-Warning -Message 'The PCAPPath parameter contains a double-quote, stripping it out so that we do not have two sets of double quotes'
-            }
-        }
-
-        $PrinterList = Get-OMPrinterList
-        if ($PrinterName -in $PrinterList) {
-            $Message = 'This printer ({0}) already exists; {1}Please re-run this command with either a new name or use the Set-OMPrinter command' -f $PrinterName, $CRLF
-            Write-Warning -Message $Message
+        if (-not $ExistingPrinters.Add($Name)) {
+            Write-Warning -Message ('Printer {0} already exists (or is duplicated in this input); use Set-OMPrinter to change it' -f $Name)
             return
         }
-    }
 
-    process {
-        Write-Verbose -Message 'Begin building command line string for lpadmin'
-        $ArgString = [Collections.Generic.List[string]]::New()
-        $null = $ArgString.Add( ('-p{0}' -f $PrinterName) )
-        if ($LPRPort) {
-            $null = $ArgString.Add( ('-v{0}!{1}' -f $ipaddress, $LPRPort) )
-            $null = $ArgString.Add( '-omode="netprint"' )
+        if ($Model -and $Model -notin $ValidModels) {
+            Write-Error -Message ('Model "{0}" is not a valid type. Valid types are:{1}{2}' -f
+                $Model, [Environment]::NewLine, ($ValidModels -join [Environment]::NewLine))
+            [void]$ExistingPrinters.Remove($Name)
+            return
+        }
+
+        # ---- Build arguments ----
+        $ArgString = [System.Collections.Generic.List[string]]::new()
+        $ArgString.Add(('-p{0}' -f $Name))
+
+        # 'none' is what Get-OMPrinterConfiguration returns for a printer that does not use LPR
+        if ($LPRPort -and $LPRPort.Trim() -ne 'none') {
+            if ($PSBoundParameters.ContainsKey('Mode') -and $Mode -ne 'netprint') {
+                Write-Warning -Message ('LPRPort supplied; ignoring Mode "{0}" and using netprint' -f $Mode)
+            }
+            $ArgString.Add(('-v{0}!{1}' -f $IPAddress, $LPRPort))
+            $ArgString.Add('-omode="netprint"')
         }
         else {
-            $null = $ArgString.Add( ('-v{0}!{1}' -f $IPAddress, $TCPPort))
-            $null = $ArgString.Add( ('-omode="{0}"' -f $Mode))
+            $ArgString.Add(('-v{0}!{1}' -f $IPAddress, $TCPPort))
+            $ArgString.Add(('-omode="{0}"' -f $Mode))
         }
 
-        foreach ($Parameter in $PSBoundParameters.Keys) {
-            switch ($Parameter) {
-                'Comment'           { $null = $ArgString.Add( ('-ocmnt="{0}"' -f $Comment) );                   break}
-                'Notes'             { $null = $ArgString.Add( ('-onoteinfo="{0}"' -f $Notes));                  break}
-                'DoNotValidate'     { $null = $ArgString.Add(  '-z') ;                                          break}
-                'PurgeTime'         { $null = $ArgString.Add( ('-opurgetime={0}' -f $PurgeTime.ToString()));    break}
-                'PageLimit'         { $null = $ArgString.add( ('-opagelimit={0}' -f $PageLimit.ToString()));    break}
-                'SupportNotes'      { $null = $ArgString.Add( ('-osupport="{0}"' -f $SupportNotes));            break}
-                'WriteTimeout'      { $null = $ArgString.add( ('-owritetime={0}' -f $WriteTimeout.ToString())); break}
-                'TranslationTable'  { $null = $ArgString.Add( ('-otrantable="{0}"' -f $TranslationTable));      break}
-                'Model'             { $null = $ArgString.Add( ('-oPT={0}' -f $Model));                          break}
-                'PCAPPath'          { $null = $ArgString.Add( ('-oPcap="{0}"' -f $PCAPPath));                   break}
-                'UserFilterPath'    { $null = $ArgString.Add( ('-ousrfilter="{0}"' -f $UserFilterPath));        break}
-                'Filter2'           { $null = $ArgString.add( ('-ofilter2="{0}"' -f $Filter2));                 break}
-                'Filter3'           { $null = $ArgString.add( ('-ofilter3="{0}"' -f $Filter3));                 break}
-                'CPSMetering'       { $null = $ArgString.Add( ('-ometering={0}' -f $CPSMetering.ToString()));   break}
-                'InsertMissingFF'   { $null = $ArgString.add(  '-ofilesometimes');                              break}
-                'FormType'          { $null = $ArgString.add( ('-oform="{0}"' -f $FormType));                   break}
-                'LFtoCRLF'          {
-                    switch ($LFtoCRLF) {
-                        $true   { $null = $ArgString.Add('-olfc')}
-                        $false  { $null = $ArgString.Add('-nolfc')}
-                    }
-                    break
-                }
-                'CopyBreak'         {
-                    switch ($CopyBreak) {
-                        $true   { $null = $ArgString.Add('-ocopybreak') }
-                        $false  { $null = $ArgString.Add('-onocopybreak')}
-                    }
-                    break
-                }
-                'FileBreak'         {
-                    switch ($FileBreak) {
-                        $true   { $null = $ArgString.Add('-ofilebreak') }
-                        $false  { $null = $ArgString.Add('-onofilebreak')}
-                    }
-                    break
-                }
-                'Banner'     {
-                    switch ($Banner) {
-                        $true   { $null = $ArgString.Add('-obanner')}
-                        $false  { $null = $ArgString.Add('-onobanner')}
-                    }
-                    break
-                }
-                'HasInternalWebServer'  {
-                    if ($CustomURL) {
-                        $null = $ArgString.Add( '-ourl="{0}"' -f $CustomURL)
-                    }
-                    elseif ($DoNotValidate) {
-                        $Message = 'Adding a http URL address for the webserver, since DoNotValidate was set'
-                        Write-Warning -Message $Message
-                        $null = $ArgString.Add( ('-ourl="http://{0}"' -f $ipaddress) )
-                    }
-                    else {
-                        if (Test-Port -ComputerName $ipaddress -TCPPort 80 -TimeoutInMs 1000) {
-                            Write-Verbose -Message 'Found http port, adding URL'
-                            $null = $ArgString.Add( ('-ourl="http://{0}"' -f $ipaddress) )
-                        }
-                        elseif (Test-Port -ComputerName $ipaddress -TCPPort 443 -TimeoutInMs 1000) {
-                            Write-Verbose -Message 'Found https port, adding URL'
-                            $null = $ArgString.Add( ('-ourl="https://{0}"' -f $ipaddress) )
-                        }
-                        elseif ($ForceWebServer) {
-                            $Message = 'Forcing a http URL address for the webserver, currently it appears to be offline'
-                            Write-Warning -Message $Message
-                            $null = $ArgString.Add( ('-ourl="http://{0}"' -f $ipaddress) )
-                        }
-                        else {
-                            $Message = 'Unable to locate a webserver on port 80 or 443 for {0}, not setting this parameter' -f $PrinterName
-                            Write-Warning -Message $Message
-                        }
-                    }
-                    break
-                }
-            }
-        }
-    }
-
-    end {
-        if ($PSCmdlet.ShouldProcess(('Create printer {0}' -f $PrinterName), '', '')) {
-            $LPAdmin = [System.IO.Path]::combine( $env:OMHOME, 'bin', 'lpadmin.exe' )
-            if ($IsTesting -or $IsFullTesting) {
-                '{0} {1}' -f $LPAdmin, ($ArgString -join ' ')
+        if ($LandingZone -and $LandingZone -ne 'none') {
+            if ($CardAddress) {
+                $ArgString.Add('-oLZ={0}' -f $LandingZone)
+                $ArgString.Add('-oCA={0}' -f $CardAddress)
             }
             else {
-                Write-Verbose -Message ('Creating printer ({0})' -f $PrinterName)
-                $ProcStart = @{
-                    FilePath        = $LPAdmin
-                    ArgumentList    = $ArgString
-                    Wait            = $true
-					WindowStyle 	= 'Hidden'
-                }
-				
-                Start-Process @ProcStart -Verb RunAs
+                Write-Warning -Message ('LandingZone specified without CA; both are required; setting them both to none')
+                $ArgString.Add('-oLZ=none')
+                $ArgString.Add('-oCA=none')
             }
+        }
+        else {
+            $ArgString.Add('-oLZ=none')
+            $ArgString.Add('-oCA=none')
+        }
+
+        if ($DoNotValidate)    { $ArgString.Add('-z') }
+        if ($Comment)          { $ArgString.Add(('-ocmnt="{0}"'      -f (ConvertTo-SafeArg -Value $Comment -Name'Comment'))) }
+        if ($Notes)            { $ArgString.Add(('-onoteinfo="{0}"'  -f (ConvertTo-SafeArg -Value $Notes -Name 'Notes'))) }
+        if ($SupportNotes)     { $ArgString.Add(('-osupport="{0}"'   -f (ConvertTo-SafeArg -Value $SupportNotes -Name'SupportNotes'))) }
+        if ($TranslationTable) { $ArgString.Add(('-otrantable="{0}"' -f $TranslationTable)) }
+        if ($Model)            { $ArgString.Add(('-m{0}'             -f $Model)) } else { $ArgString.Add('-oPT=none') }
+        if ($PCAPPath)         { $ArgString.Add(('-oPcap="{0}"'      -f (ConvertTo-SafeArg -Value $PCAPPath -Name 'PCAPPath' -Replacement ''))) }
+        if ($UserFilterPath)   { $ArgString.Add(('-ousrfilter="{0}"' -f $UserFilterPath)) }
+        if ($Filter2)          { $ArgString.Add(('-ofilter2="{0}"'   -f $Filter2)) }
+        if ($Filter3)          { $ArgString.Add(('-ofilter3="{0}"'   -f $Filter3)) }
+        if ($FormType)         { $ArgString.Add(('-oform="{0}"'      -f $FormType)) }
+        if ($InsertMissingFF)  { $ArgString.Add('-ofilesometimes') }
+
+        # Numeric options: include when explicitly supplied (0 can be a meaningful value)
+        if ($PSBoundParameters.ContainsKey('PurgeTime'))    { $ArgString.Add(('-opurgetime={0}' -f $PurgeTime)) }
+        if ($PSBoundParameters.ContainsKey('PageLimit'))    { $ArgString.Add(('-opagelimit={0}' -f $PageLimit)) }
+        if ($PSBoundParameters.ContainsKey('WriteTimeout')) { $ArgString.Add(('-owritetime={0}' -f $WriteTimeout)) }
+        if ($PSBoundParameters.ContainsKey('CPSMetering'))  { $ArgString.Add(('-ometering={0}'  -f $CPSMetering)) }
+
+        # Tri-state options: on, explicitly off, or not specified
+        if ($PSBoundParameters.ContainsKey('Banner'))    { $ArgString.Add($(if ($Banner)    { '-obanner' }    else { '-onobanner' })) }
+        if ($PSBoundParameters.ContainsKey('LFtoCRLF'))  { $ArgString.Add($(if ($LFtoCRLF)  { '-olfc' }       else { '-onolfc' })) }
+        if ($PSBoundParameters.ContainsKey('CopyBreak')) { $ArgString.Add($(if ($CopyBreak) { '-ocopybreak' } else { '-onocopybreak' })) }
+        if ($PSBoundParameters.ContainsKey('FileBreak')) { $ArgString.Add($(if ($FileBreak) { '-ofilebreak' } else { '-onofilebreak' })) }
+
+        # Unknown parameters that seem to be mandatory for replication from Primary MPS to Secondary MPS
+        $ArgString.Add('-oFO=n')
+        $ArgString.Add('-oHD=n')
+        $ArgString.Add('-oPG=y')
+        $ArgString.Add('-oLG=0')
+        $ArgString.Add('-oDC=default')
+        $ArgString.Add('-oCP=y')
+        $ArgString.Add('-oRT=30')
+        $ArgString.Add('-oEM=none')
+        $ArgString.Add('-oPD=n')
+        $ArgString.Add('-oOP=none')
+        $ArgString.Add(('-oRX={0}' -f $RX.ToLower()))
+
+        # Web server URL
+        if ($HasInternalWebServer) {
+            if ($CustomURL) {
+                $ArgString.Add(('-ourl="{0}"' -f $CustomURL))
+            }
+            else {
+                $Scheme = if ($UseHTTPSforIntWebSrv) { 'https' } else { 'http' }
+                $ArgString.Add(('-ourl="{0}://{1}"' -f $Scheme, $IPAddress))
+            }
+        }
+        elseif ($CustomURL -or $UseHTTPSforIntWebSrv) {
+            Write-Warning -Message 'CustomURL/UseHTTPSforIntWebSrv only apply with -HasInternalWebServer; ignoring'
+        }
+
+        $CommandLine = '"{0}" {1}' -f $LPAdmin, ($ArgString -join ' ')
+
+        # ---- Output or execute ----
+        if ($IsTesting -or $IsFullTesting) {
+            $CommandLine
+            return
+        }
+
+        if (-not $PSCmdlet.ShouldProcess($Name, 'Create OMPlus printer')) {
+            return
+        }
+
+        if (-not $IsAdmin) {
+            Write-Error -Message 'lpadmin.exe must be run elevated; re-run PowerShell as Administrator'
+            [void]$ExistingPrinters.Remove($Name)
+            return
+        }
+
+        Write-Verbose -Message ('Running: {0}' -f $CommandLine)
+        $OutFile = [System.IO.Path]::GetTempFileName()
+        $ErrFile = [System.IO.Path]::GetTempFileName()
+        try {
+            $StartProcArgs = @{
+                FilePath                = $LPAdmin 
+                ArgumentList            = ($ArgString -join ' ') 
+                Wait                    = $true
+                PassThru                = $true
+                NoNewWindow             = $true
+                RedirectStandardOutput  = $OutFile
+                RedirectStandardError   = $ErrFile
+            }
+            $Proc = Start-Process @StartProcArgs
+
+            $StdOut = (Get-Content -Path $OutFile -Raw)
+            $StdErr = (Get-Content -Path $ErrFile -Raw)
+
+            if ($Proc.ExitCode -ne 0) {
+                Write-Error -Message ('lpadmin failed for {0} (exit {1}): {2}{3}' -f $Name, $Proc.ExitCode, $StdErr, $StdOut)
+                [void]$ExistingPrinters.Remove($Name)
+            }
+
+            [pscustomobject]@{
+                PrinterName = $Name
+                ExitCode    = $Proc.ExitCode
+                Success     = ($Proc.ExitCode -eq 0)
+            }
+        }
+        finally {
+            Remove-Item -Path $OutFile, $ErrFile -ErrorAction SilentlyContinue
         }
     }
 }

@@ -1,39 +1,41 @@
 function Get-OMServerRole {
     <#
     .SYNOPSIS
-        This returns the role of the server in the OMPlus ecosystem.
+        Returns the role of this server in the OMPlus ecosystem.
     .DESCRIPTION
-        The system checks for the location of the eps_map file to determine if it is the primary MPS, or a transform server.
-        If it is not in either location it checks for the OMHOME environment variable, which would make it the 
-        backup MPS.  If none of these apply, then it is assumed that OMPlus is not installed.
-    .NOTES
-        This is primarily used by other functions in the module, since not all functions apply to all roles. 
+        Determines the server role from where the eps_map file is found under $env:OMHOME:
+            TRN - transform server       (eps_map in the 'constants' folder)
+            MPS - primary Master Print Server (eps_map in the 'system' folder)
+            BKP - secondary (backup) MPS (OMHOME is set, but neither eps_map file exists)
+            NOT - not an OMPlus server   (OMHOME is not set)
     .EXAMPLE
         PS C:\> Get-OMServerRole
         MPS
     .EXAMPLE
-        PS C:\> Get-OMServerRole
-        TRN
-    .EXAMPLE
-        PS C:\> Get-OMServerRole
-        BKP
+        PS C:\> if ((Get-OMServerRole) -ne 'MPS') { throw 'Run this on the primary MPS' }
+
+        Typical use inside other functions, which only apply to some roles.
+    .INPUTS
+        None
+    .OUTPUTS
+        [string] One of: MPS, TRN, BKP, NOT
+    .NOTES
+        This is primarily used by other functions in the module, since not all functions apply to all roles.
+        It does not warn when the server is not an OMPlus server; callers should check for 'NOT'.
     #>
-    
-    
-    $TransformEPSPath   = [system.io.path]::Combine($env:omhome, 'constants', 'eps_map')
-    $MPSEPSPath         = [system.io.path]::Combine($env:omhome, 'system', 'eps_map')
-    if (Test-Path -Path $TransformEPSPath) {
-        $ServerRole     = 'TRN'
+    [CmdletBinding()]
+    [OutputType([string])]
+    param()
+
+    if ([string]::IsNullOrWhiteSpace($env:OMHOME)) {
+        Write-Verbose 'OMHOME is not set; this is NOT an OMPlus server'
+        return 'NOT'
     }
-    elseif (Test-Path -Path $MPSEPSPath) {
-        $ServerRole     = 'MPS'
-    } 
-    elseif ($env:omhome) {
-        $ServerRole     = 'BKP'
-    }
-    else {
-        $ServerRole     = 'NOT'
-        Write-Warning 'This is NOT an OMPlus server'
-    }
-    $ServerRole
+
+    $TransformEPSPath = [System.IO.Path]::Combine($env:OMHOME, 'constants', 'eps_map')
+    $MPSEPSPath       = [System.IO.Path]::Combine($env:OMHOME, 'system', 'eps_map')
+
+    if (Test-Path -LiteralPath $TransformEPSPath -PathType Leaf) { 'TRN' }
+    elseif (Test-Path -LiteralPath $MPSEPSPath -PathType Leaf)   { 'MPS' }
+    else                                                          { 'BKP' }
 }

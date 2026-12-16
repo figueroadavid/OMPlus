@@ -3,51 +3,52 @@ Function Get-OMPrinterList {
     .SYNOPSIS
         Retrieves a list of printers from OMPlus
     .DESCRIPTION
-        It reads in the directory names in the 'printers' subdirectory in the OMPlusHome Path, and returns just the names
+        Reads the directory names in the 'printers' subdirectory of the OMPlus home path ($env:OMHOME),
+        and returns just the names.  Each OMPlus printer has its own directory there.
+    .PARAMETER Filter
+        A wildcard pattern for the printer names to return.  Defaults to '*' (all printers).
+        Supports the file system wildcards * and ?.
     .EXAMPLE
         PS C:\> Get-OMPrinterList
         Printer01
         Printer02
-        Printer03
-        Printer04
         MyPrint01
         MyPrint02
-        MyPrint03
-        MyPrint04
 
-        Retrieves the list of printers in the directory
+        Retrieves the list of all printers
     .EXAMPLE
         PS C:\> Get-OMPrinterList -Filter printer*
         Printer01
         Printer02
-        Printer03
-        Printer04
+
+        Retrieves only the printers whose names start with 'printer'
     .INPUTS
-        [string]
+        None
     .OUTPUTS
         [string]
     .NOTES
-        The Filter parameter is passed to Get-ChildItem as the Filter parameter.
+        Throws if OMHOME is not set (not an OMPlus server) or the printers directory is missing.
+        The filter match is not case-sensitive, but OMPlus printer names are; the names are returned
+        with their actual case.  This function is also used by the module's argument completers.
     #>
-    [cmdletbinding()]
+    [CmdletBinding()]
+    [OutputType([string])]
     param(
-        [parameter()]
-        [string]$Filter
+        [Parameter(Position = 0)]
+        [ValidateNotNullOrEmpty()]
+        [string]$Filter = '*'
     )
 
-    if ($env:OMHOME) {
-        Write-Verbose -Message 'On OMPlus server, continue'
-    }
-    else {
-        Write-Warning -Message 'Not on OMPlus server, unable to do anything'
-        return 
+    if ([string]::IsNullOrWhiteSpace($env:OMHOME)) {
+        throw 'Not on an OMPlus server (OMHOME is not set)'
     }
 
-    $OMPrinterPath = [system.io.path]::Combine($env:OMHOME,'printers')
-    if ($Filter) {
-        Get-ChildItem -Path $OMPrinterPath -Directory -Filter $Filter | Select-Object -ExpandProperty BaseName
+    $OMPrinterPath = [System.IO.Path]::Combine($env:OMHOME, 'printers')
+    if (-not [System.IO.Directory]::Exists($OMPrinterPath)) {
+        throw "OMPlus printers directory not found: $OMPrinterPath"
     }
-    else {
-        Get-ChildItem -Path $OMPrinterPath -Directory | Select-Object -ExpandProperty BaseName
+
+    foreach ($dir in [System.IO.Directory]::EnumerateDirectories($OMPrinterPath, $Filter)) {
+        [System.IO.Path]::GetFileName($dir)
     }
 }

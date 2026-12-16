@@ -5,10 +5,10 @@ Function Enable-OMPrinter {
     .DESCRIPTION
         Uses dccenable.exe to enable a previously disable printer in OMPlus
     .EXAMPLE
-        PS C:\> Enable-OMPrinter -PrinterName PRINTER01
+        PS C:\> Enable-OMPrinter -Printer PRINTER01
 
         Enables PRINTER01
-    .PARAMETER PrinterName
+    .PARAMETER Printer
         The list of printers to enable
     .PARAMETER IntervalInMS
         The delay between enabling printers to keep the CPU usage reasonably low.
@@ -25,21 +25,8 @@ Function Enable-OMPrinter {
     [cmdletbinding()]
     param(
         [parameter(Mandatory, ValueFromPipelineByPropertyName)]
-        [ArgumentCompleter({
-            param($commandName, $parameterName, $wordToComplete, $commandAst, $fakeBoundParameters)
-                Get-OMPrinterList -Filter * |
-                Where-Object { $_ -like "$WordToComplete*"} |
-                Sort-Object |
-                Foreach-Object {
-                    [Management.Automation.CompletionResult]::new(
-                        $_,
-                        $_,
-                        [Management.Automation.CompletionResultType]::ParameterValue,
-                        ('PrinterName: {0}' -f $_ )
-                    )
-                }
-        })]
-        [string[]]$PrinterName,
+        [Alias('PrinterName')]
+        [string[]]$Printer,
 
         [parameter(ValueFromPipelineByPropertyName)]
         [ValidateRange(100,10000)]
@@ -50,29 +37,34 @@ Function Enable-OMPrinter {
     )
 
     begin {
+        $ServerRole = Get-OMServerRole
+        if ($ServerRole -notmatch 'MPS|BKP') {
+            throw 'The server is not on OMPlus Master Print Server'
+        }
+
         $PrinterList = Get-OMPrinterList
         if ($ShowProgress) {
-            $PrinterNameCount = $PrinterName.Count
+            $PrinterCount = $Printer.Count
             $CurrentCount = 0
         }
         $DCCEnable = [io.path]::combine( $env:OMHOME, 'bin','dccenable.exe' )
     }
 
     process {
-        foreach ($printer in $PrinterName) {
+        foreach ($Device in $Printer) {
             if ($ShowProgress) {
                 $CurrentCount ++
                 $ProgSplat = @{
-                    Activity        = 'Enabling {0}' -f $Printer
-                    status          = '{0} of {1}' -f $CurrentCounter, $PrinterNameCount
-                    PercentComplete = [math]::Round( $CurrentCount/$PrinterNameCount * 100, [MidpointRounding]::AwayFromZero)
+                    Activity        = 'Enabling {0}' -f $Device
+                    status          = '{0} of {1}' -f $CurrentCounter, $PrinterCount
+                    PercentComplete = [math]::Round( $CurrentCount/$PrinterCount * 100, [MidpointRounding]::AwayFromZero)
                 }
                 Write-Progress @ProgSplat
             }
-            if ($Printer -in $PrinterList) {
+            if ($Device -in $PrinterList) {
                 $ProcSplat = @{
                     FilePath        = $DCCEnable
-                    ArgumentList    = '-d {0}' -f $Printer
+                    ArgumentList    = '-d {0}' -f $Device
                     Wait            = $true
                     WindowStyle     = 'Hidden'
                 }

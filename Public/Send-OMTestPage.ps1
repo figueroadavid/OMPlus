@@ -1,107 +1,97 @@
 function Send-OMTestPage {
     <#
         .SYNOPSIS
-        Send a test print job to an OMPlus printer
-
+        Script to send a test page to a specified printer
+        
         .DESCRIPTION
-        Uses the native dcclp.exe command to send the configuration file to the printer.
-        This is exactly the same as the GUI 'Test Page' command.
+        Script sends the configuration file to the specified printer to generate a test page
+        
+        .PARAMETER Printer
+        The name of the printer(s) to send test pages.
+        
+        .EXAMPLE
+        PS C:\> Send-OMTestPage -Printer 'Printer1', 'Printer2'
 
-        .PARAMETER PrinterName
-        The name of the printer(s) to send a test page.
-
-        .PARAMETER ShowOutput
-        If this switch is provided the text output of the dcclp command is also displayed.
+        Sends a test page to two printers, and returns one result object per printer.
 
         .EXAMPLE
-        PS C:\> Send-OMTestPage -PrinterName BT-9-98,BT-9-99
+        PS C:\> Get-OMPrinterList -Filter 'LAB-9-*' | Send-OMTestPage -WhatIf
 
+        Shows which printers would receive a test page, without sending anything.
+
+        .OUTPUTS
+        [pscustomobject] with PrinterName, Success, ExitCode, Output and Error
+
+        .NOTES
+        This is the same methodology that the GUI uses to send test pages.
+        Must be run on an MPS (primary or secondary).  Supports -WhatIf and -Confirm.
     #>
-    [cmdletbinding()]
+    [CmdletBinding(SupportsShouldProcess)]
+    [OutputType([pscustomobject])]
     param(
-        [parameter(Mandatory, ValueFromPipelineByPropertyName)]
-        [ArgumentCompleter({
-            param($commandName, $parameterName, $wordToComplete, $commandAst, $fakeBoundParameters)
-                Get-OMPrinterList -Filter * |
-                Where-Object { $_ -like "$WordToComplete*"} |
-                Sort-Object |
-                Foreach-Object {
-                    [Management.Automation.CompletionResult]::new(
-                        $_,
-                        $_,
-                        [Management.Automation.CompletionResultType]::ParameterValue,
-                        ('PrinterName: {0}' -f $_ )
-                    )
-                }
-        })]
-        [string[]]$PrinterName,
-
-        [parameter(ValueFromPipelineByPropertyName)]
-        [switch]$ShowOutput
+        [Parameter(Mandatory, ValueFromPipeline, ValueFromPipelineByPropertyName)]
+        [ValidateNotNullOrEmpty()]
+        [Alias('PrinterName')]
+        [string[]]$Printer
     )
 
-    $ServerRole = Get-OMServerRole 
-    switch ($ServerRole) {
-        'MPS' {
-            $DCCLPPath = [system.io.path]::Combine($env:omhome, 'bin', 'dcclp.exe')        }
-        'TRN'  {
-            $PrimaryMPS  = Get-Content -Path ([system.io.path]::combine($env:OMHome, 'system', 'receiveHosts'))
-            $Message = 'On Transform server, test prints should only be sent on the primary MPS: {0}' -f $PrimaryMPS
-            Write-Warning -Message $Message 
-            return 
-        }
-        'BKP' {
-            $PrimaryMPS  = Get-Content -Path ([system.io.path]::combine($env:OMHome, 'system', 'pingMaster'))
-            Write-Warning -Message 'On the secondary MPS server, test prints should only be sent on the primary MPS: {0}' -f $PrimaryMPS
-            return 
-        }
-        default {
-            Write-Warning -Message 'Not on an OMPlus server'
-            return 
+    begin {
+        switch (Get-OMServerRole) {
+            'MPS' { $DCCLPPath = [System.IO.Path]::Combine($env:OMHOME, 'bin', 'dcclp.exe') ; break}
+            'BKP' { $DCCLPPath = [System.IO.Path]::Combine($env:OMHOME, 'bin', 'dcclp.exe') ; break}
+            'TRN' {
+                $Primary = Get-Content -LiteralPath ([System.IO.Path]::Combine($env:OMHOME, 'system', 'receiveHosts'))
+                throw ('On a Transform server; send test pages from an MPS server: {0}' -f ($Primary -join ', '))
+            }
+            default { throw 'Not on an OMPlus server' }
         }
     }
 
-    foreach ($Printer in $PrinterName) {
+    process {
+        foreach ($Name in $Printer) {
+            $Resolved = @(Get-OMCaseSensitivePrinterName -Printer $Name)
+            if ($Resolved.Count -eq 0) {
+                Write-Error -Message ('Printer ({0}) not found' -f $Name)
+                continue
+            }
 
-        $Printer = Get-OMCaseSensitivePrinterName -PrinterName $Printer
-        $PrintConfigPath = [system.io.path]::combine($env:omhome, 'printers', $Printer, 'configuration')
-        try {
-            $null = Test-Path -Path $PrintConfigPath -ErrorAction Stop
-        }
-        catch {
-            $Message = ('Unable to send print job to ({0}), the configuration file ({1}) appears to be missing; skipping this printer' -f $Printer, $PrintConfigPath)
-            Write-Warning -Message $Message
-            continue
-        }
+            foreach ($ThisPrinter in $Resolved) {
+                $ConfigPath = [System.IO.Path]::Combine($env:OMHOME, 'printers', $ThisPrinter, 'configuration')
+                if (-not (Test-Path -LiteralPath $ConfigPath -PathType Leaf)) {
+                    Write-Error -Message ('Configuration file missing for ({0}): {1}' -f $ThisPrinter, $ConfigPath)
+                    continue
+                }
+                if (-not $PSCmdlet.ShouldProcess($ThisPrinter, 'Send test page')) { continue }
 
+                $psi = [System.Diagnostics.ProcessStartInfo]@{
+                    FileName               = $DCCLPPath
+                    Arguments              = '-d "{0}" "{1}"' -f $ThisPrinter, $ConfigPath
+                    CreateNoWindow         = $true
+                    UseShellExecute        = $false
+                    RedirectStandardOutput = $true
+                    RedirectStandardError  = $true
+                }
+                $proc = [System.Diagnostics.Process]::Start($psi)
+                try {
+                    $errTask = $proc.StandardError.ReadToEndAsync()
+                    $stdout  = $proc.StandardOutput.ReadToEnd()
+                    $proc.WaitForExit()
+                    $stderr  = $errTask.GetAwaiter().GetResult()
 
-        Write-Verbose -Message ('Sending test job to {0}' -f $Printer )
-        $ProcStartInfo                          = New-Object -TypeName System.Diagnostics.ProcessStartInfo
-        $ProcStartInfo.CreateNoWindow           = $true
-        $ProcStartInfo.RedirectStandardError    = $true
-        $ProcStartInfo.RedirectStandardOutput   = $true
-        $ProcStartInfo.FileName                 = $DCCLPPath
-        $ProcStartInfo.Arguments                = '-d {0} {1}' -f $Printer, $PrintConfigPath
-        $ProcStartInfo.Verb                     = 'runas'
-		$ProcStartInfo.UseShellExecute          = $false
-        $Process                                = New-Object -TypeName System.Diagnostics.Process
-        $Process.StartInfo                      = $ProcStartInfo
-        
-        $null = $Process.Start()
-        $Process.WaitForExit()
-        $ExitCode                               = $Process.ExitCode
-        
-        $Result = $Process.StandardOutput.ReadToEnd()
-
-        if ($ShowOutput) {
-            $Result
-        }
-
-		if ($ExitCode -eq 0 ) {
-            Write-Verbose -Message ('Successfully sent test page to ({0})' -f $Printer)
-		}
-        else {
-            Write-Warning -Message ('Test Print sent to ({0}) does not appear to be successful, please verify' -f $Printer)
+                    $Result = [pscustomobject]@{
+                        PrinterName = $ThisPrinter
+                        Success     = $proc.ExitCode -eq 0
+                        ExitCode    = $proc.ExitCode
+                        Output      = $stdout.Trim()
+                        Error       = $stderr.Trim()
+                    }
+                    if (-not $Result.Success) {
+                        Write-Error -Message ('Test page to ({0}) failed (exit {1}): {2}' -f $ThisPrinter, $proc.ExitCode, $Result.Error)
+                    }
+                    $Result
+                }
+                finally { $proc.Dispose() }
+            }
         }
     }
 }

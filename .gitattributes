@@ -1,0 +1,25 @@
+# Store text files with LF in the repository and check them out with CRLF,
+# regardless of each machine's core.autocrlf setting.
+* text=auto eol=crlf
+
+# PowerShell and module files: always text, always CRLF
+*.ps1   text eol=crlf
+*.psm1  text eol=crlf
+*.psd1  text eol=crlf
+*.ps1xml text eol=crlf
+*.xaml  text eol=crlf
+*.json  text eol=crlf
+*.md    text eol=crlf
+*.csv   text eol=crlf
+*.txt   text eol=crlf
+
+# Binary files: never convert
+*.webp  binary
+*.png   binary
+*.jpg   binary
+*.jpeg  binary
+*.gif   binary
+*.ico   binary
+*.zip   binary
+*.dll   binary
+*.exe   binary

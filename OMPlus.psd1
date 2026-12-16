@@ -12,7 +12,7 @@
 RootModule = 'OMPlus.psm1'
 
 # Version number of this module.
-ModuleVersion = '0.0.4.1'
+ModuleVersion = '0.0.5.0'
 
 # Supported PSEditions
 # CompatiblePSEditions = @()
@@ -27,7 +27,7 @@ Author = 'David R. Figueroa II'
 CompanyName = 'David R. Figueroa II'
 
 # Copyright statement for this module
-Copyright = '(C) 04/27/2023 David R. Figueroa II'
+Copyright = '(C) 12/11/2026 David R. Figueroa II'
 
 # Description of the functionality provided by this module
 Description = 'Module to manage OMPlus using the built in executables from Plus Technologies'

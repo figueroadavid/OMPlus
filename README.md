@@ -1,401 +1,324 @@
-# OMPlus Delivery Manager
-<!-- markdownlint-disable MD001 -->
+# OMPlus Delivery Manager PowerShell Module
 <!-- markdownlint-disable MD024 -->
 <!-- markdownlint-disable MD033 -->
-<!-- markdownlint-disable MD035 -->
-<!-- markdownlint-disable MD042 -->
-<!-- markdownlint-disable MD051 -->
+<!-- markdownlint-disable MD060 -->
 
 ![OMPlusLogo](/Private/logo-plustechnologies.webp)
 
-Wrapper module for [OMPlus for Windows](https://www.plustechnologies.com)
+A PowerShell wrapper for [OMPlus Delivery Manager for Windows](https://www.plustechnologies.com).
 
-The module is written to provide a powershell friendly wrapper for the various binary utilities for OMplus on Windows.
-Some additional functionality that does not exist is also added.
-Here are the base functions provided
+The module gives PowerShell-friendly commands for the OMPlus command-line utilities (`lpadmin`, `dccgrp`,
+`dccenable`, `dccdisable`, `dcccancel`, `dccreset`, `dccswitch`, `dmdestsync`, `pingmsg` and others). It also
+adds features the utilities do not have, such as safe editing of the `eps_map` file, lookups in
+`types.conf`, bulk printer creation and health checks.
 
-<table>
-    <tr>
-         <th><a href="#Connect-OMPrinterURL">Connect-OMPrinterURL</a></th>
-         <th><a href="#Disable-OMPrimaryMPS">Disable-OMPrimaryMPS</a></th>
-         <th><a href="#Disable-OMPrinter">Disable-OMPrinter</a></th>
-    </tr>
-    <tr>
-         <th><a href="#Disable-OMTransformServer">Disable-OMTransformServer</a></th>
-         <th><a href="#Enable-OMPrimaryMPS">Enable-OMPrimaryMPS</a></th>
-         <th><a href="#Enable-OMPrinter">Enable-OMPrinter</a></th>
-    </tr>
-    <tr>
-         <th><a href="#Enable-OMTransformServer">Enable-OMTransformServer</a></th>
-         <th><a href="#Get-OMCaseSensitivePrinterName">Get-OMCaseSensitivePrinterName</a></th>
-         <th><a href="#Get-OMDisabledDestination">Get-OMDisabledDestination</a></th>
-    </tr>
-    <tr>
-         <th><a href="#Get-OMDriverNames">Get-OMDriverNames</a></th>
-         <th><a href="#Get-OMEPR">Get-OMEPR</a></th>
-         <th><a href="#Get-OMEPSMap">Get-OMEPSMap</a></th>
-    </tr>
-    <tr>
-         <th><a href="#Get-OMJobCountByStatus">Get-OMJobCountByStatus</a></th>
-         <th><a href="#Get-OMPrinterConfiguration">Get-OMPrinterConfiguration</a></th>
-         <th><a href="#Get-OMPrinterList">Get-OMPrinterList</a></th>
-    </tr>
-    <tr>
-         <th><a href="#Get-OMTypeTable">Get-OMTypeTable</a></th>
-         <th><a href="#New-OMEPRMulti">New-OMEPRMulti</a></th>
-         <th><a href="#New-OMEPR">New-OMEPR</a></th>
-    </tr>
-    <tr>
-         <th><a href="#New-OMEPSMapBackup">New-OMEPSMapBackup</a></th>
-         <th><a href="#New-OMPrinter">New-OMPrinter</a></th>
-         <th><a href="#Remove-OMDuplicateEPR">Remove-OMDuplicateEPR</a></th>
-    </tr>
-    <tr>
-         <th><a href="#Remove-OMEPR">Remove-OMEPR</a></th>
-         <th><a href="#Remove-OMPrinter">Remove-OMPrinter</a></th>
-         <th><a href="#Send-OMTestPage">Send-OMTestPage</a></th>
-    </tr>
-    <tr>
-         <th><a href="#Set-OMPrinterConfiguration">Set-OMPrinterConfiguration</a></th>
-         <th><a href="#Set-OMPrinterRedirection">Set-OMPrinterRedirection</a></th>
-         <th><a href="#Test-Port">Test-Port</a></th>
-    </tr>
-    <tr>
-         <th><a href="#Update-OMEPR">Update-OMEPR</a></th>
-         <th><a href="#Update-OMTransformServer">Update-OMTransformServer</a></th>
-         <th/>
-    </tr>
-</table>
+- [Requirements](#requirements)
+- [Getting started](#getting-started)
+- [Server roles](#server-roles)
+- [Function index](#function-index)
+- [Functions](#functions)
+- [Removed and renamed functions](#removed-and-renamed-functions)
+- [Known issues](#known-issues)
 
-## [Bugs :arrow_down:](##Bugs)
+## Requirements
+
+- Windows PowerShell 5.1 or PowerShell 7+.
+- An OMPlus server with the `OMHOME` environment variable set (for example `C:\Plus\OMPlus\server`).
+  Most commands throw or warn when run anywhere else.
+- An elevated (Run as Administrator) session for anything that changes printers, services or the `eps_map`.
+- PowerShell remoting (WinRM) between OMPlus servers for `Update-OMTransformServer` (and the commands that run it:
+  `Remove-OMEPR`, `Remove-OMDuplicateEPR`, `Remove-OMPrinter -RemoveEPRs`, and `New-OMEPR`/`Update-OMEPR` with their transform
+  switches), `Remove-OMSecondaryMPSPrinter` and `Show-OMPlusHealthCheck`.
+
+## Getting started
+
+```powershell
+Import-Module C:\Path\To\OMPlus\OMPlus.psd1
+Get-Command -Module OMPlus
+Get-Help New-OMPrinter -Full
+```
+
+Every function also has comment-based help (`Get-Help <command> -Full`). A few of the help examples are out of date;
+if they differ from this README, check the parameters with `Get-Command <command> -Syntax`.
+
+**Tab completion.** Printer names, EPR queue names, driver names, trays, paper sizes, media types, models,
+form types and landing zones tab-complete from the live server. Tray, paper size and media type
+completion is based on the `-DriverName` already typed.
+
+**Safety.** Commands that change state support `-WhatIf` and `-Confirm` where noted. Every command
+that writes the `eps_map` backs it up first (unless `Update-OMEPR -DoNotBackup` is used; see
+[New-OMEPSMapBackup](#new-omepsmapbackup)). Commands that change or remove records swap in the new file with a rename, so
+OMPlus never reads a half-written file. `New-OMEPR -Append` adds its records to the end of the live file instead.
+
+## Server roles
+
+Many commands only work on certain servers. `Get-OMServerRole` identifies the role of the local server:
+
+| Role  | Meaning | Identified by |
+| :---- | :------ | :------------ |
+| `MPS` | Primary Master Print Server | `%OMHOME%\system\eps_map` exists |
+| `TRN` | Transform server | `%OMHOME%\constants\eps_map` exists |
+| `BKP` | Secondary (backup) MPS | `OMHOME` is set, but there is no `eps_map` |
+| `NOT` | Not an OMPlus server | `OMHOME` is not set |
+
+Changes to printers and EPR records are only made on the primary MPS. Afterwards, run
+`Update-OMTransformServer` (or use the `-UpdateTransform`/`-UpdateTransformServer` switch) so the transform servers pick up the
+new `eps_map`.
+
+## Function index
+
+| Area | Functions |
+| :--- | :-------- |
+| **Server** | [Disable-OMServer](#disable-omserver), [Enable-OMServer](#enable-omserver), [Get-OMServerRole](#get-omserverrole), [Get-OMServerRoleService](#get-omserverroleservice), [Show-OMPlusHealthCheck](#show-omplushealthcheck) |
+| **Printers** | [Connect-OMPrinterURL](#connect-omprinterurl), [Disable-OMPrinter](#disable-omprinter), [Enable-OMPrinter](#enable-omprinter), [Get-OMCaseSensitivePrinterName](#get-omcasesensitiveprintername), [Get-OMDisabledDestination](#get-omdisableddestination), [Get-OMInitialPrinterConfiguration](#get-ominitialprinterconfiguration), [Get-OMPrinterConfiguration](#get-omprinterconfiguration), [Get-OMPrinterList](#get-omprinterlist), [New-OMPrinter](#new-omprinter), [Remove-OMPrinter](#remove-omprinter), [Send-OMTestPage](#send-omtestpage), [Set-OMPrinter](#set-omprinter), [Set-OMPrinterRedirection](#set-omprinterredirection), [Update-OMCurrentPrinterList](#update-omcurrentprinterlist) |
+| **Bulk import** | [New-OMBulkImport](#new-ombulkimport), [New-OMSampleBulkImportFile](#new-omsamplebulkimportfile) |
+| **EPR records / eps_map** | [Get-OMEPR](#get-omepr), [Get-OMEPSMap](#get-omepsmap), [New-OMEPR](#new-omepr), [New-OMEPSMapBackup](#new-omepsmapbackup), [Remove-OMDuplicateEPR](#remove-omduplicateepr), [Remove-OMEPR](#remove-omepr), [Update-OMEPR](#update-omepr), [Update-OMTransformServer](#update-omtransformserver) |
+| **Drivers / types.conf** | [Get-OMDriverNames](#get-omdrivernames), [Get-OMTypeTable](#get-omtypetable), [Update-OMPlusTypesConf](#update-omplustypesconf) |
+| **Print jobs** | [Get-OMJobCountByStatus](#get-omjobcountbystatus), [Remove-OMPrintJob](#remove-omprintjob) |
+| **Primary / secondary MPS** | [Remove-OMSecondaryMPSPrinter](#remove-omsecondarympsprinter), [Sync-OMSecondaryPrinter](#sync-omsecondaryprinter) |
+| **Network testing** | [Send-OMTestZPLPage](#send-omtestzplpage), [Test-Port](#test-port), [Test-PrinterPorts](#test-printerports) |
 
 ## Functions
 
-### `Connect-OMPrinterURL`
+Functions are listed alphabetically. Required parameters are marked **(required)**.
 
-Reads in the printer configuration, and if possible, launches the default browser to connect to the defined status URL for the printers
+Printer names are passed with `-Printer`. The old name, `-PrinterName`, still works as an alias on every command that used it.
 
-| Parameter Name                | Description   |
-| :-------------                | :-----------  |
-| `PrinterName`                 | This is the list of printers from which the system will open their status web pages |
-| `DelayBetweenPrintersInMS`    | This is the amount of delay between launching the printer web pages.  This gives the browser some time to establish the xonnection, without becoming overwhelmed |
-| `SafetyThreshold`             | This is the maximum number of pages the function will attempt to open.  This is a safety measure to prevent the browser and the system from being overwhelmed with requests to open web pages. |
+---
 
-[Jump to Top :arrow_up:](#)
+### Connect-OMPrinterURL
 
-___
+Reads each printer's configured status URL and opens it in a web browser, with a delay between printers.
 
-### `Disable-OMPrimaryMPS`
-
-Disables the OMP Service (`ompSrv`) service on the primary __master print server__.  This prevents the server from receiving jobs from the transform servers and causes the print jobs to begin routing to the secondary MPS.
-
-| Parameter Name | Description |
-| -------------- | ----------- |
-| `N/A`          | `N/A`       |
-
-##### _Example_
-
-```ps
-PS C:\> Disable-OMPrimaryMPS -Verbose
-VERBOSE: Successfully disabled the ompSrv service
-```
-
-[Jump to Top :arrow_up:](#)
-___
-
-### `Disable-OMTransformServer`
-
-Disables the OM IPP Service (`OMIPPServ`) service on a __transform__ server.  This prevents the server from receiving jobs from Epic.
-
-| Parameter Name | Description |
-| -------------- | ----------- |
-| `N/A`          | `N/A`       |
-
-##### _Example_
-
-```ps
-PS C:\> Disable-OMTransformServer -Verbose
-VERBOSE: Successfully disabled the OMIPPServ service
-```
-
-[Jump to Top :arrow_up:](#)
-___
-
-### `Disable-OMPrinter`
-
-Disables a printer in OMPlus
-
-| Parameter Name | Description |
-| :-------------- | :---------- |
-| `PrinterName`| Accepts 1 or more printer names to disnable; if a printer does not exist, then a warning is written, and the printer is skipped |
-| `ShowProgress`| Writes a progress bar to show the progress of the cmdlet; this is useful when enabling a large number of printers |
-
-##### _Example_
+| Parameter | Description |
+| :-------- | :---------- |
+| `Printer` | **(required)** One or more printers. Accepts pipeline input. |
+| `DelayBetweenPrintersInMS` | Delay between opening each page, 0–60000 ms. Default `500`. |
+| `SafetyThreshold` | Maximum number of pages to open in one run, 1–100. Default `10`. |
+| `UseThisBrowser` | `MSEdge`, `Chrome`, `FireFox` or `default` (the default). Naming a browser opens it in private/incognito mode. |
 
 ```powershell
-PS C:> Disable-OMPrinter -PrinterName Printer01,Printer02,Printer03
-WARNING: Printer: Printer03 is not a valid printer for this system; skipping
+PS C:\> Connect-OMPrinterURL -Printer Printer1, Printer2
+PS C:\> Connect-OMPrinterURL -Printer PRINTER01 -UseThisBrowser Chrome
 ```
 
-[Jump to Top :arrow_up:](#)
+[Back to top](#function-index)
 
-___
+---
 
-### `Enable-OMPrimaryMPS`
+### Disable-OMPrinter
 
-Enables the OMP Service (`ompSrv`) service on the primary __master print server__.  This allows the server to receive jobs from the transform servers.
+Disables printers with `dccdisable.exe`. Names are matched exactly (ignoring case). A printer that does not
+exist is skipped with a warning.
 
-| Parameter Name | Description |
-| -------------- | ----------- |
-| `N/A`          | `N/A`       |
-
-##### _Example_
-
-```ps
-PS C:\> Enable-OMPrimaryMPS
-```
-
-[Jump to Top :arrow_up:](#)
-___
-
-### `Enable-OMPrinter`
-
-Enables a previously disabled printer in OMPlus.
-
-| Parameter Name | Description |
-| :-------------- | :---------- |
-| `PrinterName`| Accepts 1 or more printer names to enable; if a printer does not exist, then a warning is written, and the printer is skipped |
-| `ShowProgress`| Writes a progress bar to show the progress of the cmdlet; this is useful when enabling a large number of printers |
-
-##### _Example_
+| Parameter | Description |
+| :-------- | :---------- |
+| `Printer` | **(required)** One or more printer names. Accepts pipeline input by property name (`Printer` or `PrinterName`). |
+| `IntervalInMS` | Delay between printers to keep CPU use low, 100–10000 ms. Default `500`. |
+| `ShowProgress` | Shows a progress bar. |
 
 ```powershell
-PS C:\> Enable-OMPrinter -PrinterName PRINTER01, PRINTER02, PRINTER03
-WARNING: Printer: PRINTER03 is not a valid printer for this system; skipping
+PS C:\> Disable-OMPrinter -Printer PRINTER01, PRINTER02
 ```
 
-[Jump to Top :arrow_up:](#)
-___
+[Back to top](#function-index)
 
-### `Enable-OMTransformServer`
+---
 
-Enables the OM IPP Service (`OMIPPServ`) service on a __transform__ server.  This allows the server to receive jobs from Epic.
+### Disable-OMServer
 
-| Parameter Name | Description |
-| -------------- | ----------- |
-| `N/A`          | `N/A`       |
+Takes the local OMPlus server offline. It detects the role and disables, then stops, the matching service:
 
-##### _Example_
+- **MPS:** `ompServ`, so jobs route to the secondary MPS.
+- **TRN:** `OMIppServ` and/or `OMSpoolServ`, whichever are installed.
+- **BKP:** nothing is changed; the secondary is disabled automatically when the primary is enabled.
 
-```ps
-PS C:\> Enable-OMTransformServer
-```
-
-[Jump to Top :arrow_up:](#)
-___
-
-### `Get-OMDriverNames`
-
-Reads and returns the list of driver names from the `types.conf` file in OMPlus
-
-##### _Example_
+Supports `-WhatIf` and `-Confirm`, and must run elevated. It returns one object per service with `ComputerName`, `Role`,
+`Service`, `StartType`, `Status` and `Success`. It replaces `Disable-OMPrimaryMPS` and `Disable-OMTransformServer`.
 
 ```powershell
-PS C:\> Get-OMDriverNames
-Driver                             Display
-------                             -------
-ZDesignerAM400                     ZDesigner ZM400 200 dpi (ZPL)
-HPUPD6                             HP Universal Printing PCL 6
-LexUPDv2                           Lexmark Universal v2
-DellOPDPCL5                        Dell Open Print Driver (PCL 5)
-RICOHPCL6                          RICOH PCL6 UniversalDriver V4.14
-HPUPD5                             HP Universal Printing PCL 5
-Zebra2.5x4                         ZDesigner ZM400 200 dpi (ZPL)
-LexUPDv2PS3                        Lexmark Universal v2 PS3
-LexUPDv2XL                         Lexmark Universal v2 XL
-XeroxUPDPS                         Xerox Global Print Driver PS
-XeroxUPDPCL6                       Xerox Global Print Driver PCL6
+PS C:\> Disable-OMServer -WhatIf
+PS C:\> Disable-OMServer -Confirm:$false     # scripted maintenance
 ```
 
-[Jump to Top :arrow_up:](#)
+[Back to top](#function-index)
 
-___
+---
 
-### `Get-OMCaseSensitivePrinterName`
+### Enable-OMPrinter
 
-Retrieves the printername in the correct case from the file system, since most of the OMPlus executables are case-sensitive.
-This function uses the `[System.IO.DirectoryInfo]` class to retrieve the name from the file system. As such, it can accept
-wildcards.
+Enables previously disabled printers with `dccenable.exe`.
 
-| Parameter Name | Description |
-| :------------- | :---------- |
-| PrinterName    | The name of the printer to retrieve; this is case-insensitive |
-
-##### _Example_
+| Parameter | Description |
+| :-------- | :---------- |
+| `Printer` | **(required)** One or more printer names. Accepts pipeline input by property name (`Printer` or `PrinterName`). |
+| `IntervalInMS` | Delay between printers, 100–10000 ms. Default `500`. |
+| `ShowProgress` | Shows a progress bar. |
 
 ```powershell
-PS C:\> Get-OMCaseSensitivePrinterName -PrinterName printer01
+PS C:\> Enable-OMPrinter -Printer PRINTER01
+PS C:\> Enable-OMPrinter -Printer (Get-OMDisabledDestination) -ShowProgress
+```
+
+[Back to top](#function-index)
+
+---
+
+### Enable-OMServer
+
+The reverse of `Disable-OMServer`. It sets the role's service(s) to the chosen startup type, starts them and waits for
+the Running state. It does nothing on the secondary MPS. Supports `-WhatIf` and `-Confirm`, and must run elevated.
+It replaces `Enable-OMPrimaryMPS` and `Enable-OMTransformServer`.
+
+| Parameter | Description |
+| :-------- | :---------- |
+| `StartupType` | `Automatic` (the default) or `Manual`. |
+| `TimeoutSeconds` | How long to wait for each service to reach Running, 5–600. Default `60`. |
+
+```powershell
+PS C:\> Enable-OMServer -Verbose
+PS C:\> Enable-OMServer -StartupType Manual
+```
+
+[Back to top](#function-index)
+
+---
+
+### Get-OMCaseSensitivePrinterName
+
+Returns a printer's name in the exact case it was created with; most OMPlus utilities are case-sensitive.
+Wildcards are supported. An unknown name returns nothing.
+
+| Parameter | Description |
+| :-------- | :---------- |
+| `Printer` | **(required)** The printer name or wildcard pattern (not case-sensitive). Alias: `PrinterName`. |
+
+```powershell
+PS C:\> Get-OMCaseSensitivePrinterName -Printer lab-9-240
+LAB-9-240
+
+PS C:\> Get-OMCaseSensitivePrinterName -Printer printer?5
+PRINTER05
+PRINTER15
+```
+
+[Back to top](#function-index)
+
+---
+
+### Get-OMDisabledDestination
+
+Lists printers whose configuration shows them as disabled, and either displays the list or emails it.
+
+| Parameter | Description |
+| :-------- | :---------- |
+| `Output` | `Display` (the default) or `Email`. |
+| `SMTPFrom` | Sender address. Default `DisabledMonitor_<computer>@domain.tld`. |
+| `SMTPTo` | One or more recipient addresses. |
+| `SMTPSubject` | Subject line. Default `Disabled print queues on <computer>`. |
+| `SMTPServer` | Mail server. |
+| `SMTPPort` | SMTP port. Default `25`. |
+| `SendEmailEvenIfNoDisabledPrinters` | Sends the email even when nothing is disabled (useful for scheduled tasks). |
+| `ShowProgress` | Shows a progress bar while printers are checked. |
+
+```powershell
+PS C:\> Get-OMDisabledDestination
 PRINTER01
-
-PS C:\> Get-OMCaseSensitivePrinterName -PrinterName print*
-PRINTER01
-Printer02
-PRINTER03
 PRINTER04
-PRINTER05
-PRINTER15
 
-PS C:\> Get-OMCaseSensitivePrinterName -PrinterName *03
-PRINTER03
-
-PS C:\> Get-OMCaseSensitivePrinterName -PrinterName printer?5
-PRINTER05
-PRINTER15
+PS C:\> Get-OMDisabledDestination -Output Email -SMTPTo ops@contoso.com -SMTPServer smtp.contoso.com
 ```
 
-[Jump to Top :arrow_up:](#)
+[Back to top](#function-index)
 
 ---
 
-### `Get-OMDisabledDestination`
+### Get-OMDriverNames
 
-Retrieves the list of all printers that currently show as disabled
+Returns the OMPlus driver types from `OM_EPS_WIN_Queues.csv` as one ordered hashtable. Each key is the driver name used in the
+`eps_map`, and the value is the Windows driver used on the transform servers. Use `(Get-OMDriverNames).Keys` to get just the
+names, or `(Get-OMDriverNames)['HPUPD6']` to look one up.
 
-| Parameter |  Description |
-| --------- | :---- |
-| `Output` | The output of the function; it defaults to the display, but can be emailed instead |
-| `SMTPFrom` | The _from_ address for sending a mail message |
-| `SMTPTo` | The email address that the list is sent _to_ |
-| `SMTPSubject` | The subject line for the report email |
-| `SMTPServer` | The mail server to send the email to |
-| `SMTPort` | The TCP port of the mail server for SMTP mail |
-| `SendEmailEvenIfNoDisabledPrinters` | Tells the script send an email, even if there are no disabled printers; intended for automation |
-| `ShowProgress` | Shows a progress bar as the printers are evaluated.  Useful for systems with a large amount of printers |
+If a driver is listed twice, the first entry is kept and a warning is shown. The command works on the primary MPS and on transform
+servers. It throws on any other server, or if the file is missing.
 
-##### _Example_
+| Parameter | Description |
+| :-------- | :---------- |
+| `Sorted` | Sorts by driver name. |
+| `GetTimeStamp` | Also shows the timestamp of the driver list. It goes to the information stream, so it is never part of the output. |
 
-- [ ] To do: Provide example
-
-[Jump to Top :arrow_up:](#)
-
----
-
-### `Get-OMDriverNames`
-
-- This function does not take any parameters; it simply lists the available driver types and their associated Windows driver names
-
-##### _Example_
-
-```ps
-PS C:\> Get-OMDriverNames
+```powershell
+PS C:\> Get-OMDriverNames -Sorted
 Name                           Value
 ----                           -----
 DellOPDPCL5                    Dell Open Print Driver (PCL 5)
-RICOHPCL6                      RICOH PCL6 UniversalDriver V4.4
-ZDesignerAM400                 ZDesigner ZM400 200 dpi (ZPL)
-HPLJ4100PCL6                   HP LaserJet 4100 PCL 6
 HPUPD5                         HP Universal Printing PCL 5
 HPUPD6                         HP Universal Printing PCL 6
-LexUPDv2                       Lexmark Universal v2
-ZebSmallPO                     ZDesigner ZM400 200 dpi (ZPL)
-LexUPDv2PS3                    Lexmark Universal v2 PS3
-Zebra2.5x4                     ZDesigner ZM400 200 dpi (ZPL)
-XeroxUPDPS                     Xerox Global Print Driver PS
-XeroxUPDPCL6                   Xerox Global Print Driver PCL6
 HPUPDPS7                       HP Universal Printing PS (v7.0.0)
-ZT610-300DPI                   ZDesigner ZT610-300dpi ZPL
-EpsonT88VI                     EPSON TM-T88VI Receipt5
-HPUPDV7                        HP Universal Printing PCL 6 (v7.0.1)
-Zebra4w                        ZDesigner ZM400 200 dpi (ZPL)
-CANONUFRII                     Canon MF230 Series UFRII LT
-Zebra4W300DPI                  ZDesigner ZT610-300dpi ZPL
+LexUPDv2                       Lexmark Universal v2
 ```
 
-[Jump to Top :arrow_up:](#)
+[Back to top](#function-index)
 
 ---
 
-### `Get-OMEPR`
+### Get-OMEPR
 
-| Parameter |          |
-| --------- | :------- |
-| `Destination` | Retrieves the records associated with a specific destination/printer (mutually exclusive with `Queue`) |
-| `Queue` | Retrieves the specific named record (mutually exclusive with `Destination`) |
-| `RetrieveNames` | By default, `Get-OMEPR` retrieves the records as they are stored in the `eps_map` file; with this switch, the values are cross-referenced, and the names in the graphical interface are retrieved and displayed. |
+Returns EPR (Epic Print Record) entries from the `eps_map`, by printer or by queue. By default the name must
+match exactly (ignoring case).
 
-##### _Example_
-
-```ps
-PS C:\> Get-OMEPR -Destination Printer01 | format-Table -AutoSize
-Server                    EPR             Queue       Driver      Tray    Duplex  Paper   RX  Media
-------                    ---             -----       ------      ----    ------  -----   --  -----
-servername.domain.local   Printer01       Printer01    LexUPDv2    !1              !1      n
-servername.domain.local   Printer01-RX$   Printer01    LexUPDv2    !2              !1      n
-
-PS C:\> Get-OMEPR -Destination Printer01 -RetrieveNames | format-Table -AutoSize
-Server                    EPR             Queue       Driver      Tray    Duplex  Paper   RX  Media
-------                    ---             -----       ------      ----    ------  -----   --  -----
-servername.domain.local   Printer01       Printer01    LexUPDv2    Tray 1          Letter  n
-servername.domain.local   Printer01-RX$   Printer01    LexUPDv2    Tray 2          Letter  n
-
-PS C:\> Get-OMEPR -Queue Printer01-RX$ | format-Table -AutoSize
-Server                    EPR             Queue       Driver      Tray    Duplex  Paper   RX  Media
-------                    ---             -----       ------      ----    ------  -----   --  -----
-servername.domain.local   Printer01-RX$   Printer01    LexUPDv2    !2              !1      n
-
-
-PS C:\> Get-OMEPR -Queue Printer01-RX$ -RetrieveNames | format-Table -AutoSize
-Server                    EPR             Queue       Driver      Tray    Duplex  Paper   RX  Media
-------                    ---             -----       ------      ----    ------  -----   --  -----
-servername.domain.local   Printer01-RX$   Printer01    LexUPDv2    Tray 2          Letter  n
-```
-
-[Jump to Top :arrow_up:](#)
-
----
-
-### `Get-OMEPSMap`
-
-Retrieves the eps_map file from the system, and converts it to a series of PSCustomObjects
-There is no visible output produced from this command; the command returns a PSCustomObject
-consisting of:
+| Parameter | Description |
+| :-------- | :---------- |
+| `Printer` | **(required, byPrinter)** The OMPlus destination/printer; returns every queue for it. Aliases: `Destination`, `OMQueue`. |
+| `Queue` | **(required, byQueue)** The EPR queue name. Alias: `EPR`. |
+| `RetrieveNames` | Translates tray, paper size and media IDs into their `types.conf` names, and shows duplex as Short Edge/Long Edge, as in the Java client. Reads `system\types.conf` on the primary MPS and `constants\types.conf` on a transform server; if the file is missing, a warning is shown and the IDs are returned. |
+| `UseRegex` | Matches `Printer`/`Queue` as a regular expression anywhere in the name. |
 
 ```powershell
-[pscustomobject]@{
-    Preamble = <preamble text of the file>
-    EPSMap   = <collection of pscustomobjects for each of the records>
-    FilePath = The location of the file read in
+PS C:\> Get-OMEPR -Printer PRINTER01 | Format-Table -AutoSize
+Server                    Queue           Printer     Driver      Tray    Duplex  Paper   RX  Media
+------                    -----           -------     ------      ----    ------  -----   --  -----
+servername.domain.local   PRINTER01       PRINTER01   LexUPDv2    !1              !1      n
+servername.domain.local   PRINTER01-RX    PRINTER01   LexUPDv2    !2              !1      n
+
+PS C:\> Get-OMEPR -Queue PRINTER01-RX -RetrieveNames | Format-Table -AutoSize
+Server                    Queue           Printer     Driver      Tray    Duplex  Paper   RX  Media
+------                    -----           -------     ------      ----    ------  -----   --  -----
+servername.domain.local   PRINTER01-RX    PRINTER01   LexUPDv2    Tray 2  none    Letter  n   none
+```
+
+[Back to top](#function-index)
+
+---
+
+### Get-OMEPSMap
+
+Reads the `eps_map` and returns a hashtable:
+
+```powershell
+@{
+    Preamble  = <the comment lines of the file>
+    EPSMap    = <list of records, one pscustomobject per line>
+    FilePath  = <the path of the file read>
+    TimeStamp = <the file's LastWriteTime when it was read>
 }
 ```
 
-##### _Example_
+Each record has the properties `Server`, `EPR`, `Destination`, `Driver`, `Tray`, `Duplex`, `Paper`, `RX`
+and `Media`. In the file, every record ends with a `|` after the media field. Records with the wrong number of fields are skipped
+with a warning. By default the file is `system\eps_map` on the primary MPS or `constants\eps_map` on a
+transform server. It throws on the secondary MPS.
+
+| Parameter | Description |
+| :-------- | :---------- |
+| `FilePath` | Read a different `eps_map` file, such as a backup copy. |
 
 ```powershell
-PS C:\> $thisEPSMap = Get-OMEPSMap -FilePath $env:OMHOME\System\eps_map
-PS C:\> $thisEPSMap.Preamble
-#  File used by EPIC receive service to use proper configuration when mapping
-#  VERSION: EPIC 2018
-#
-#  Server:  The OMS server that handles jobs for this record
-#  PrinterPath:  The name of the print queue from EPIC
-#  Queue:  The name of the print queue on Server that the job should be spooled to
-#  CType:  The conversion type that OM Plus should use for rendering the PDF
-#          Options are...
-#             postscript  (convert the file to postscript)
-#             PDF (leave file as a PDF)
-#             <PRINTER NAME>  (use a windows printer to convert the file)
-#  Tray:   An ! followed by the number to use for the tray.
-#  Duplex: If the job should be duplexed.  Anything but a 0 will duplex
-#  Size:   An ! followed by the number to use for the paper size.
-#  RX:     If 'y' this job will have the RX flag added.  Not valid if CType is postscript or PDF
-#  Media:  An ! followed by the number to use for the media.
-#
-#Server|PrinterPath|Queue|CType|Tray|Duplex|Size|RX|Media
-
-PS C:\> $thisEPSMap.EPSMap[0]
+PS C:\> $Map = Get-OMEPSMap
+PS C:\> $Map.EPSMap[0]
 Server      : server.domain.local
-EPR         : PRINTERNAME
-Destination : PRINTERNAME
+EPR         : Printer01
+Destination : Printer01
 Driver      : DellOPDPCL5
 Tray        : !260
 Duplex      :
@@ -403,941 +326,742 @@ Paper       : !1
 RX          : n
 Media       :
 
-PS C:\> $thisEPSMap.EPSMap[0].PSObject.Properties.Value -join '|'
-server.domain.local|PRINTERNAME|PRINTERNAME|DellOPDPCL5|!260||!1|n|
+PS C:\> (Get-OMEPSMap -FilePath D:\Backup\eps_map.20261209_0900).EPSMap.Count
 ```
 
-[Jump to Top :arrow_up:](#)
+[Back to top](#function-index)
 
 ---
 
-### `Get-OMJobCountByStatus`
+### Get-OMInitialPrinterConfiguration
 
-Retrieves the count of jobs in a given status; the statuses are returned in a hashtable format
+An earlier version of `Get-OMPrinterConfiguration`. Nothing else in the module uses it now.
+It takes `Printer` **(required)** and `Property` (default `Device`, `All`/`*`
+for everything), and returns the same kind of object as `Get-OMPrinterConfiguration`. Use
+`Get-OMPrinterConfiguration` in your own scripts.
 
-| Parameter Name | Description |
-| :-------------- | :---------- |
-| `PrinterName`| Accepts 1 or more printer names from which to retrieve the configuration |
-| `Property`| Accepts a list of 1 or more property names to return in the PSCustomObject |
-|           | `active, can, cmplt, faild, faxed, fpend, held, intrd, malid, partl, prnt, proc, ready, sent, spool, susp, timed, Change Password, xfer, 2big, 2dumb` <br> (There are 2 metadescriptors that can be used to get all of the status types: `all` and `*`) |
+[Back to top](#function-index)
 
-##### _Example_
+---
+
+### Get-OMJobCountByStatus
+
+Uses `dccgrp.exe` to count the jobs in each status. Returns a hashtable.
+
+| Parameter | Description |
+| :-------- | :---------- |
+| `Status` | One or more of `activ, busy, can, cmplt, faild, faxed, fpend, held, intrd, maild, partl, prntd, proc, purg, ready, retry, sent, spool, susp, timed, xfer, Change Password, 2big, 2dumb`, or `all`/`*`. Default `ready, can, intrd, prntd`. The old names `active` and `malid` are still accepted. |
+| `Sorted` | Sorts the result alphabetically. |
 
 ```powershell
-PS C:\> help Get-OMJobCountByStatus -ShowWindow
-
-PS C:\> Get-OMJobCountByStatus -Status all
-
+PS C:\> Get-OMJobCountByStatus -Status prntd, ready
 Name                           Value
 ----                           -----
-2dumb                          0
-malid                          0
-xfer                           0
-susp                           0
-cmplt                          0
-partl                          0
-spool                          0
-proc                           0
-prntd                          102
-can                            0
-fpend                          0
-2big                           0
-Change Password                0
-intrd                          0
-ready                          14
-faild                          0
-held                           0
-sent                           0
-faxed                          0
-timed                          0
-active                         0
-
-PS C:\> Get-OMJobCountByStatus -Status prntd,ready
-Name                           Value
-----                           -----
-ready                          17
 prntd                          133
+ready                          17
 ```
 
-[Jump to Top :arrow_up:](#)
+[Back to top](#function-index)
 
-___
+---
 
-### `Get-OMPrinterConfiguration`
+### Get-OMPrinterConfiguration
 
-Reads the configuration of a printer in OMPlus and returns the contents of the configuration file as a PSCustomObject.
-The default return includes the Printer, IPAddress, TCPPort, and LPRPort.
-The configuration automatically has the printer's name added to the return object as `Printer`
+Reads printer configuration files and returns one object per printer. The printer's name is always added
+as `Printer`. By default the result shows `Printer`, `IPAddress`, `TCPPort` and `LPRPort`.
 
-| Parameter Name | Description |
-| :-------------- | :---------- |
-| `PrinterName`| Accepts 1 or more printer names from which to retrieve the configuration |
-| `Property`| Accepts a list of 1 or more property names to return in the PSCustomObject |
-|           | `All,Mode,Device,Stty,Filter,User_Filter,Def_form,Form,Accept,Accepttime,Acceptreason,Enable,Enabletime`<br>`Enablereason,Metering,Model,Filebreak,Copybreak,Banner,Lf_crlf,Close_delay,Writetime,Opentime`<br> `Purgetime,Draintime,Terminfo,Pcap,URL,CMD1,Comments,Support,Xtable,Notify_flag,Notify_info`<br>`Two_way_protocol,Two_way_address,Alt_dest,Sw_dest,Page_limit,Data_types,FO,HD,PG,LG,DC,CP`<br>`RT,EM,PT,PD,LZ,CA,RX,OP`<br> (There are 2 metadescriptors that can be used to get all of the properties:`all`and`*`)|
-
-##### _Example_
+| Parameter | Description |
+| :-------- | :---------- |
+| `Printer` | **(required)** One or more printer names. Alias: `PrinterName`. Accepts pipeline input. |
+| `Property` | One or more properties to return, or `All`/`*`. Available: `Mode, Device, IPAddress, TCPPort, LPRPort, Stty, Filter, User_Filter, Def_form, Form, Accept, Accepttime, Acceptreason, Enable, Enabletime, Enablereason, Metering, Model, Filebreak, Copybreak, Banner, Lf_crlf, Close_delay, Writetime, Opentime, Purgetime, Draintime, Terminfo, Pcap, URL, CMD1, Comments, Support, Xtable, Notify_flag, Notify_info, Two_way_protocol, Two_way_address, Alt_dest, Sw_dest, Page_limit, Data_types, FO, HD, PG, LG, DC, CP, RT, EM, PT, PD, LZ, CA, RX, OP`. |
 
 ```powershell
-    PS C:\> Get-OMPrinterConfiguration -PrinterName Printer01
-    Printer   IPAddress    TCPPort LPRPort
-    -------   ---------    ------- -------
-    Printer01 10.0.0.1     9100    none
+PS C:\> Get-OMPrinterConfiguration -Printer Printer01
+Printer   IPAddress    TCPPort LPRPort
+-------   ---------    ------- -------
+Printer01 10.0.0.1     9100    none
 
-    PS C:\> Get-OMPrinterConfiguration -PrinterName Printer01 -Property all
-    Printer          : Printer01
-    Mode             : termserv
-    IPAddress        : 10.0.0.1
-    TCPPort          : 9100
-    Stty             : none
-    Filter           : dcctmserv
-    User_Filter      : none
-    Def_form         : stock
-    Form             : stock
-    Accept           : y
-    Accepttime       : 001443446160
-    Acceptreason     : New Printer
-    Enable           : y
-    Enabletime       : 001445452018
-    Enablereason     : Unknown
-    Metering         : 0
-    Model            : omstandard.js
-    Filebreak        : n
-    Copybreak        : n
-    Banner           : n
-    Lf_crlf          : y
-    Close_delay      : 10
-    Writetime        : 5399
-    Opentime         : 180
-    Purgetime        : 100
-    Draintime        : 5399
-    Terminfo         : dumb
-    Pcap             : none
-    URL              : http://10.0.0.1
-    CMD1             : none
-    Comments         : none
-    Support          : none
-    Xtable           : standard
-    Notify_flag      : 0
-    Notify_info      : none
-    Two_way_protocol : none
-    Two_way_address  : none
-    Alt_dest         : none
-    Sw_dest          : none
-    Page_limit       : 0
-    Data_types       : all
-    FO               : n
-    HD               : n
-    PG               : y
-    LG               : 0
-    DC               : default
-    CP               : y
-    RT               : 30
-    EM               : none
-    PT               : none
-    PD               : n
+PS C:\> Get-OMPrinterConfiguration -Printer Printer1, Printer2 -Property Mode, URL
+Printer    Mode      URL
+-------    ----      ---
+Printer1   termserv  http://10.0.0.1
+Printer2   termserv  http://10.0.0.2
 
-    PS C:\>Get-OMPrinterConfiguration -PrinterName Printer1, Printer2 -Property Mode, URL
-    Printer                         Mode                        URL
-    -------                         ----                        ---
-    Printer1                        termserv                    http://10.0.0.1
-    Printer2                        termserv                    http://10.0.0.2
-    Printer3                        netprint                    none
+PS C:\> Get-OMPrinterConfiguration -Printer Printer01 -Property All
 ```
 
-[Jump to Top :arrow_up:](#)
+[Back to top](#function-index)
 
-___
+---
 
-### `Get-OMPrinterList`
+### Get-OMPrinterList
 
-Gets and returns the list of printers in OMPlus
+Returns the names of all OMPlus printers (the folders under `%OMHOME%\printers`) with their actual case.
 
-| Parameter Name  | Description |
-| :-------------- | :---------- |
-| `Filter`| This is passed to Get-ChildItem as the _-Filter_ parameter; this uses simple matching with `*` for multiple characters, and `?` for a single character |
-
-##### _Example_
+| Parameter | Description |
+| :-------- | :---------- |
+| `Filter` | Wildcard pattern (`*`, `?`). Default `*`. |
 
 ```powershell
-PS C:\> Get-OMPrinterList
+PS C:\> Get-OMPrinterList -Filter printer*
 Printer01
 Printer02
-Printer03
-Printer04
-MyPrint01
-MyPrint02
-MyPrint03
-MyPrint04
-
-PS C:\> Get-OMPrinterList -Filter My*
-MyPrint01
-MyPrint02
-MyPrint03
-MyPrint04
-
 ```
 
-[Jump to Top :arrow_up:](#)
+[Back to top](#function-index)
 
-___
+---
 
-### `Get-OMTypeTable`
+### Get-OMServerRole
 
-Retrieves the parameters from the `types.conf` file for Trays, Paper Sizes, and Media Types.
+Returns the local server's role: `MPS`, `TRN`, `BKP` or `NOT` (see [Server roles](#server-roles)).
+
+```powershell
+PS C:\> Get-OMServerRole
+MPS
+PS C:\> if ((Get-OMServerRole) -ne 'MPS') { throw 'Run this on the primary MPS' }
+```
+
+[Back to top](#function-index)
+
+---
+
+### Get-OMServerRoleService
+
+Returns the role and the installed service(s) that `Enable-OMServer`/`Disable-OMServer` act on: `ompServ` on the
+MPS, and `OMIppServ`/`OMSpoolServ` on a transform server. `Services` is empty on the secondary MPS.
+
+```powershell
+PS C:\> Get-OMServerRoleService
+Role Services
+---- --------
+MPS  {ompServ}
+```
+
+[Back to top](#function-index)
+
+---
+
+### Get-OMTypeTable
+
+Lists the trays, paper sizes or media types defined for a driver in `types.conf`. Only available on the
+primary MPS. Some drivers (for example Zebra) have no entries, and return nothing.
 
 | Parameter | Description |
-| --------- | :---------- |
-| `DriverType` | This is the name of the driver type configured in the system.  You can see the driver types by using `Get-OMDriverNames` |
-| `Display`    | this is the display type of the data (Trays, Paper Sizes, or Media Types) |
-| `SortBy`     | This determines if the display is sorted by the name, or the ID number of the reference |
-
-##### _Example_
+| :-------- | :---------- |
+| `DriverType` | **(required)** The driver name, in any case. It must be one of the drivers listed by `Get-OMDriverNames`. Alias: `DriverName`. |
+| `Display` | `Trays` (the default), `PaperSizes` or `MediaTypes`. Alias: `DisplayType`. |
+| `SortBy` | `Name` (the default) or `ID`. |
 
 ```powershell
-PS C:\> Get-OMTypeTable -DriverName DellMulti -Display Trays
-TrayName                                               TrayID
---------                                               ------
-Auto Select                                                15
-Manual Tray                                               257
-Tray 1                                                    259
-Tray 2                                                    260
-Tray 3                                                    261
-Tray 4                                                    262
-Tray 5                                                    263
+PS C:\> Get-OMTypeTable -DriverType DellMulti -Display Trays
+TrayName      TrayID
+--------      ------
+Auto Select       15
+Manual Tray      257
+Tray 1           259
+Tray 2           260
 
-PS C:\> Get-OMTypeTable -DriverName DellMulti -Display PaperSizes
-PaperSizeName                                     PaperSizeID
--------------                                     -----------
-A3                                                          8
-A4                                                          9
-A5                                                         11
-B4 (JIS)                                                   12
-B5 (JIS)                                                   13
-B6 (JIS)                                                   88
-11x17                                                      17
-Executive                                                   7
-Folio                                                      14
-Legal                                                       5
-Letter                                                      1
-Oficio                                                    265
-Statement                                                   6
-Envelope B5                                                34
-Envelope C4                                                30
-Envelope C5                                                28
-Envelope C6                                                31
-Envelope #9                                                19
-Envelope #10                                               20
-Envelope DL                                                27
-Envelope Monarch                                           37
-Postcard                                                  257
-
-PS C:\> Get-OMTypeTable -DriverName DellMulti -Display PaperSizes -SortBy ID
-PaperSizeName                                     PaperSizeID
--------------                                     -----------
-Letter                                                      1
-Legal                                                       5
-Statement                                                   6
-Executive                                                   7
-A3                                                          8
-A4                                                          9
-A5                                                         11
-B4 (JIS)                                                   12
-B5 (JIS)                                                   13
-Folio                                                      14
-11x17                                                      17
-Envelope #9                                                19
-Envelope #10                                               20
-Envelope DL                                                27
-Envelope C5                                                28
-Envelope C4                                                30
-Envelope C6                                                31
-Envelope B5                                                34
-Envelope Monarch                                           37
-B6 (JIS)                                                   88
-Postcard                                                  257
-Oficio                                                    265
-
-PS C:\> Get-OMTypeTable -DriverName DellMulti -Display MediaTypes -SortBy ID
-MediaTypeName                                     MediaTypeID
--------------                                     -----------
-Auto Select                                               256
-Plain                                                     257
-Recycled                                                  258
-Bond                                                      259
-Envelope                                                  260
-Letterhead                                                261
-Prgetprinted                                              262
-Prepunched                                                263
-Color                                                     264
-Glossy                                                    265
+PS C:\> Get-OMTypeTable -DriverType DellMulti -Display PaperSizes -SortBy ID
+PaperSizeName PaperSizeID
+------------- -----------
+Letter                  1
+Legal                   5
+Statement               6
+...
 ```
 
-[Jump to Top :arrow_up:](#)
+[Back to top](#function-index)
 
-___
+---
 
-### `New-OMBulkImport`
+### New-OMBulkImport
 
-Reads in a CSV file of printers and feeds them into the New-OMPrinter function to create new OMPlus printers.
-The field names must match the parameters for `New-OMPrinter`
-
-| Parameter Name  | Description |
-| :-------------- | :---------- |
-| `FilePath`| The path to the CSV file to read in |
-| `Delimiter`| The character used to separate the fields, it defaults to a commma |
-
-##### _Example_
-
-```powershell
-PS C:\> New-OMBulkImport -FilePath c:\temp\omplusimport.csv -delimiter '|'
-```
-
-[Jump to Top :arrow_up:](#)
-
-___
-
-### `New-OMEPRMulti`
-
-###### <font color="red">[_Experimental_]</font>
-
-This is an experimental function to generate multiple EPR's for a single destination.
-This is **not** ready for production use at this time.
+Imports a CSV file and pipes each row to `New-OMPrinter`. The printer name column is `Printer`; files that use the old
+`PrinterName` column still work, but a file cannot have both. Column names must match `New-OMPrinter` parameters; other
+columns are ignored with a warning, and blank cells use the parameter's default. `TRUE`/`FALSE`/`yes`/`no` text
+values are converted to booleans. If a row has `IsTesting` set,
+the `lpadmin` command line for that row is shown instead of being run. Supports `-WhatIf`.
 
 | Parameter | Description |
-| --------- | :---------- |
-| `Destination` | The name of the printer/destination to generate records for |
-| `TrayCount` | The number of trays to add |
-| `DriverName` | The driver type of the printer. (See `Get-OMDriverNames`) |
-| `DuplexOption` | The duplex setting to use for the EPR |
-| `PaperSize` | The paper size to use for the EPR |
-| `MediaType` | What media type to use for the EPR |
-| `HasRXTray` | Determines if the last tray should be flagged as a prescription tray |
-| `Append` | Determines if the generated records should be appended to the `eps_map` file |
-
-[Jump to Top :arrow_up:](#)
-
-___
-
-### `New-OMEPR`
-
-This creates a correctly formatted Epic Print Record for the `eps_map` file.
-Depending on the version of Powershell used (> 5), the parameter names will provide tab-completion assistance.
-
-| Parameter Name | Description |
-| :-------------- | :---------- |
-| `Queue` | The name of the EPR Queue Name for the Record; there can be multiple Queues per Destination |
-| `Destination` | The printer/destination name in OMPlus |
-| `DriverName` | The name of the driver used in the system; this name _is **case-sensitive**_; this name comes from the _Types_ list in the OMPlus Administration tool (See the `Get-OMDriverNames` function|
-| `TrayName` | This is the name of the tray to use.  It must match the trays available in the `types.conf`. |
-| `DuplexOption` | This is the Duplex option setting in the _Epic Print Record_ tool; it comes from the `types.conf` file; it can be _None_ (which is blank), _Simplex_, _Horizontal_ (Short Edge), or _Vertical_ (Long Edge) |
-| `PaperSize` | This is the size of the paper; it also comes from the `types.conf` file |
-| `IsRx` | Sets the flag if the EPR is designated for prescriptions, it defaults to 'n'; which is unchecked in the Transform tool |
-| `MediaType` | Determines which media type the printer is using.  It defaults to 'none' |
-| `Append` | This tells the function to end the EPR record to the end of the `eps_map` file and calls the `Update-OMTransformServer` function to notify the Transform servers of the change(s) |
-| `Force` | This is used as part of the `Set-Content` operation used to overwrite the existing `eps_map` and should generally not be necessary |
-| `UpdateTransform` | This triggers the `Update-Transform` command to trigger the normal OMPlus replication mechanism |
-| `AllowMixedCase` | By default, this function will force the Queue name to UPPER CASE to match Epic requirements.  This switch causes the function to NOT force them to uppercase |
-| `OverRide` | This switch allows the script to generate an EPR even if the printer does not exist |
-
-##### _Example_
+| :-------- | :---------- |
+| `FilePath` | **(required)** Path to the CSV file. |
+| `Delimiter` | Field delimiter. Default `,`. |
 
 ```powershell
-PS C:\> $EPRSplat = @{
-    EPRQueue        = 'PRINTER01'
-    OMQueue         = 'PRINTER01'
+PS C:\> New-OMBulkImport -FilePath C:\Temp\omplusimport.csv -Delimiter '|'
+```
+
+[Back to top](#function-index)
+
+---
+
+### New-OMEPR
+
+Builds an EPR record for the `eps_map`. Tray, paper size and media names are translated to their `types.conf`
+IDs for the driver. The record is written to the output, and with `-Append` it is also added to the `eps_map` (after a
+backup). Primary MPS only. Supports `-WhatIf`.
+
+| Parameter | Description |
+| :-------- | :---------- |
+| `Queue` | **(required)** The EPR queue name. Aliases: `EPR`, `EPRQueue`, `EPRQueueName`, `PrinterPath`. |
+| `Printer` | **(required)** The OMPlus destination printer. Aliases: `Destination`, `OMQueue`, `OMQueueName`. |
+| `DriverName` | **(required)** The driver type (see `Get-OMDriverNames`). Any case is accepted, but the name is written to the record as typed, so use the exact spelling. |
+| `TrayName` | Tray name from `types.conf`. Default `None` (empty field). |
+| `DuplexOption` | `None` (the default), `Simplex`, `Horizontal` (short edge) or `Vertical` (long edge). |
+| `PaperSize` | Paper size name from `types.conf`. Default `None`. |
+| `IsRX` | `n` (the default) or `y`, which marks the queue as a prescription queue. |
+| `MediaType` | Media type name from `types.conf`. Default `None`. |
+| `ServerName` | The server FQDN written into the record. Default: the local server. |
+| `Append` | Appends the record to the `eps_map`. |
+| `UpdateTransform` | Runs `Update-OMTransformServer` afterwards. Only applies with `Append`. |
+| `AllowMixedCase` | Keeps the queue and printer names as typed; by default they are converted to upper case. |
+| `OverRide` | Creates the record even if the printer does not exist yet. |
+
+```powershell
+PS C:\> $EPR = @{
+    Queue           = 'PRINTER01'
+    Printer         = 'PRINTER01'
     DriverName      = 'DellOPDPCL5'
     TrayName        = 'Tray 1'
     DuplexOption    = 'Horizontal'
     PaperSize       = 'Letter'
-    IsRX            = 'n'
     MediaType       = 'Bond'
     Append          = $true
     UpdateTransform = $true
 }
-PS C:\> New-OMEPR @EPRSplat
-server01.domain.local|PRINTER01|PRINTER01|DellOPDPCL5|!259|Horizontal|!1|n|!259
-VERBOSE: Using pingmsg to update host: transformserver01.hchd.local
-VERBOSE: Triggering update for transformserver01.hchd.local
-VERBOSE: Using pingmsg to update host: transformserver02.hchd.local
-VERBOSE: Triggering update for transformserver02.hchd.local
-VERBOSE: Using pingmsg to update host: transformserver03.hchd.local
-VERBOSE: Triggering update for transformserver03.hchd.local
-VERBOSE: Using pingmsg to update host: transformserver04.hchd.local
-VERBOSE: Triggering update for transformserver04.hchd.local
-
-PS C:\> $EPRSplat = @{
-    EPRQueue        = 'Printer01-T2'
-    OMQueue         = 'Printer01'
-    DriverName      = 'DellOPDPCL5'
-    TrayName        = 'Tray 2'
-    DuplexOption    = 'Vertical'
-    PaperSize       = 'Legal'
-    IsRX            = 'y'
-    MediaType       = 'Glossy'
-    AllowMixedCase  = $true
-}
-PS C:\> New-OMEPR @EPRSplat
-server01.domain.local|Printer01-T2|PRINTER01|DellOPDPCL5|!260|Vertical|!5|y|!265
+PS C:\> New-OMEPR @EPR
+server01.domain.local|PRINTER01|PRINTER01|DellOPDPCL5|!259|Horizontal|!1|n|!259|
 ```
 
-[Jump to Top :arrow_up:](#)
-
-___
-
-### `New-OMEPSMapBackup`
-
-This function creates a backup of the `eps_map` file.  It automatically generates the name based on the date, and
-automatically keeps the number of backups to 10.
-
-The function has no parameters, and only functions on the primary _master print server_
-
-##### _Example_
-
-```powershell
-PS C:\> New-OMEPSMapBackup
-```
-
-[Jump to Top :arrow_up:](#)
-
-___
-
-### `New-OMPrinter`
-
-Creates a new OMPlus printer
-
-| Parameter Name | Description |
-| :-------------- | :---------- |
-|`PrinterName` | The name of the printer to create|
-|`IPAddress` | The IP address of the printer; `lpadmin.exe` does not require an IP address depending on the printer type, but the vast majority of printers managed by OMPlus are on the network and do need IP Addresses.  The script validates the number is in the range of `0-65535`|
-|`TCPPort` | The TCP port used for the printer; it defaults to `9100`|
-|`LPRPort` | The name of the LPD/LPR queue; if this is used the script will replace the TCPPort with the LPRPort queue name|
-|`Comment` | This supplies the comment (`-ocmt`) parameter;|
-|`HasInternalWebServer` | This sets the _`Has Internal Web Server`_ flag for the printer; if _`CustomURL`_ is not supplied, the script tests for a web page on port `80`(`http`), and then on port `443`(`https`) if `80` does not respond; (`-ourl`)|
-|`CustomURL` | This is used with the _HasInternalWebServer_ to set the -ourl parameter, and must be used if the web page is not accessed by the IP address on a standard `http`(`80`) or `https`(`443`) port|
-|`ForceWebServer` | Used in combination with _HasInternalWebServer_ to set the `-ourl` port without verifying that the URL responds (http, https, custom)|
-|`PurgeTime` | Overrides the default purge time from the system for the printer; this value is in seconds (`-opurgetime`)|
-|`PageLimit` | Overrides the default page limit from the system for the printer (`-opagelimit`)|
-|`Notes` | This supplies the the Notes field (`-onoteinfo`)|
-|`SupportNotes` | Supplies the Support Notes field (`-osupport`)|
-|`WriteTimeout` | Overrides the default timeout value for print jobs for this printer (`-owritetimeout`)|
-|`TranslationTable` | Overrides the default translation table for the system for this printer (`-otrantrable`)|
-|`DriverType` | Sets the correct driver type; this script was written for Powershell 4; the administrator needs to first get the correct driver types to set the list for `[ValidateSet()]`; however, future versions will automatically prepopulate this list with ArgumentCompleters (`-oPT`)|
-|`Mode` | Defaults to `termserv`; `LPRPort` is also supplied, this is changed to 'netprint' (`-omode`)|
-|`FormType` | Overrides the default form type for the printer (`-oform`)|
-|`PCAPPath` | Enables the PCAP capture for the printer, and sets the file path for the capture file (`-oPcap`)|
-|`UserFilterPath` | Sets a user defined filter script for print jobs (`-ousrfilter`); the file must exist on the system|
-|`Filter2` | Sets a secondary user defined filter script for print jobs (`-ofilter2`); the file must exist on the system|
-|`Filter3` | Sets a secondary user defined filter script for print jobs (`-ofilter3`); the file must exist on the system|
-|`CPSMetering` | Overrides the default characters per second metering for printer (`-ometering`)|
-|`Banner` | If used, and set to \$true, then `-obanner` is used and banner pages are injected between print jobs, if set to $false, then `-onobanner` is used|
-|`DoNotValidate` | Sets the -z flag so that lpadmin does not try to verify the printer's existence|
-|`LFtoCRLF` | If used, and set to \$true, then `-olfc` is used and LF characters are converted to CRLF characters, if set to $false, then `-onolfc` is used|
-|`CopyBreak` | If used, and set to \$true, then `-ocopybreak` is used and page breaks are inserted between print jobs, and if set to $false `-onocopybreak` is used, and page breaks are removed from between print jobs|
-|`FileBreak` | If used, and set to \$true, then `-ofilebreak` is used and page breaks are inserted between files submitted, and if set to $false, then `-onofilebreak` is used and page breaks between files are removed|
-|`InsertMissingFF` | If used, then if form feeds are missing between jobs, then they are inserted (`-ofilesometimes`)|
-|`IsTesting` | if used, displays the generated command line without actually creating the printer|
-|`IsFullTesting` | if used, displays all the supplied parameters, and then displays the generated command line|
-|`IsForEpic` | if used, it _sanitizes_ the record to match Epic standards - letters are converted to upper case, and spaces are replaced with hypens|
-
-##### _Example_
-
-```powershell
-PS C:\> $PrintSplat = @{
-            IsTesting             = $true
-            PrinterName           = 'TestPrinter'
-            IPAddress             = '10.0.4.112'
-            Port                  = 9100
-            Comment               = 'Beaker'
-            HasInternalWebServer  = $true
-            ForceWebServer        = $true
-            PurgeTime             = 45
-            PageLimit             = 5
-            Notes                 = 'Test Notes'
-            SupportNotes          = 'Support Notes'
-            WriteTimeout          = 60
-            DriverType            = 'HPUPD5'
-            Mode                  = 'termserv'
-            FormType              = 'Letter'
-            PCAPPath              = 'c:\temp\test.pcap'
-            CPSMetering           = 5000
-            Banner                = $true
-            FileBreak             = $true
-            CopyBreak             = $true
-            DoNotValidate         = $true
-            LFtoCRLF              = $true
-            InsertMissingFF       = $true
-}
-PS C:\> New-OMPrinter @PrintSplat -IsTesting
-C:\Plustech\OMPlus\Server\bin\lpadmin.exe -pTESTPRINTER -v10.0.4.112!9100 -omode="termserv" -opurgetime=45
--ourl="http://10.0.4.112" -ometering=5000 -oPcap="c:\temp\test.pcap" -opagelimit=5 -onoteinfo="Test Notes" -z
--owritetime=60 -ocmnt="Beaker" -obanner -oform="Letter" -olfc -onocopybreak -osupport="Support Notes"
--omode="termserv" -ofilesometimes -onofilebreak -oPTHPUPD5
-
-PS C:\> New-OMPrinter @PrintSplat -Verbose
-Creating printer: TESTPRINTER
-
-```
-
-___
-
-### `Remove-OMDuplicateEPR`
-
-###### <font color="red">[_Experimental_]</font>
-
-This is an experimental function used to clean up duplicated records in the `eps_map` file.
-
-| Parameter | Description |
-| --------- | :---------- |
-| `FilePath` | Used to designate an `eps_map` file not in the default location` |
-
-[Jump to Top :arrow_up:](#)
-
-___
-
-### `New-OMSampleBulkImportFile`
-
-This creates a sample csv file that is appropriate to import into `New-OMBulkImport`
-
-| Parameter Name| Description |
-| :-- | :-- |
-| `FilePath` | The output path for the sample file |
-| `Delimiter` | A single character delimiter for the output file; it defaults to a comma (`,`) |
-| `PortType` | Defaults to `TCPPort`, the other option is `LPRPort` |
-| `IncludeComments` | This adds a series of comments for the optional _Parameters_ giving explanations to those _Parameters_ |
-| `OptionalParameter` | A list of the available optional _Parameters_ to include in the output file; |
-| | `HasInternalWebServer`, `Comment`, `PCAPpath`, `FileBreak`, `CustomURL`, `Notes`, `CPSMetering`, `Banner`, `ForceWebServer`, `SupportNotes`, `InsertMissingFF` ,`WriteTimeout`, `DriverType`, `UserFilterPath` , `FormType`, `TranslationTable`, `DoNotValidate`, `Filter2`, `LFtoCRLF`, `PageLimit`, `PurgeTime`, `Filter3`,`CopyBreak`, `Model`, `Mode`, `DoNotValidate`, `IsTesting`, `IsFullTesting`, `UseEpicFormat`, `AllowMixedCase`|
-
-##### _Example_
-
-```powershell
-PS C:\> @SampleSplat = @{
-       FilePath             = 'c:\temp\OmplusSample.csv'
-       PortType             = 'TCPPort'
-       OptionalParameter    = 'HasInternalWebServer','ForceWebServer','DriverType','DoNotValidate','Comment','IsTesting'
-       IncludeComments      = $true
-}
-PS C:\> New-OMSampleBulkImportFile @SampleSplat
-
-#Contents of the file
-"PrinterName","IPAddress","TCPPort","HasInternalWebServer","ForceWebServer","DriverType","DoNotValidate","Comment","IsTesting"
-"Mandatory parameter; Name used to create the actual printer; spaces are not allowed","Mandatory parameter; IP address for the printer, or LPR/LPD print server","Mandatory parameter: The TCP port used for network communication, between 0 and 65535; the default is 9100","Optional parameter; Indicates that the printer has a built in web server; if a CustomURL is not supplied it will attempt to create a URL from http://<ipaddress> or https://<ipaddress> ","Optional parameter; Indicates that te default web server URL needs to be set even if neither http://<ipaddress> nor https://<ipaddress> respond ","Optional parameter; The DriverType for the printer; must be one of the supported ones from the system","Optional parameter; Tells lpadmin not to verify the printer before creating it (-z)","Optional parameter; Comment for the printer","Optional parameter; Causes the script to return the generated command line rather than execute it"
-
-PS C:\> @SampleSplat = @{
-       FilePath             = 'c:\temp\OmplusSample.csv'
-       PortType             = 'TCPPort'
-       OptionalParameter    = 'HasInternalWebServer','ForceWebServer','DriverType','DoNotValidate','Comment','IsTesting'
-       IncludeComments      = $false
-}
-
-PS C:\> New-OMSampleBulkImportFile @SampleSplat
-
-#Contents of the file
-PrinterName,IPAddress,TCPPort,HasInternalWebServer,ForceWebServer,DriverType,DoNotValidate,Comment,IsTesting
-```
-
-[Jump to Top :arrow_up:](#)
-
-___
-
-### `Remove-OMDuplicateEPR`
-
-###### <font color="red">[_Experimental_]</font>
-
-This function scans the eps_map file and removes duplicate entries based on the EPR Queue name.
-The function also makes a backup copy of the eps_map file for safety.
-
-| Parameter Name        | Description |
-| :-------------        | :---------- |
-| `ShowDuplicateRecords` | This shows the duplicate records as they are found, and returns a table of the duplicate records found at the end.  The original records are not returned. The temporary file created is then copied over the eps_map file and the Update-OMTransformServer function is called|
-
-##### _Example_
-
-```powershell
-PS C:\> Remove-OMDuplicateEPR -ShowDuplicateRecords -Verbose
-VERBOSE:    Duplicate record for PRINTER01 found at line 35
-                omplusserver01.domain.local|PRINTER01|PRINTER01|XeroxUPDPCL6|!260||!1|n|
-VERBOSE:    Duplicate record for PRINTER02 found at line 85
-                omplusserver01.domain.local|PRINTER02|PRINTER02|XeroxUPDPCL6|!260||!1|n|
-Name            Value
-----            -----
-PRINTER01_35    omplusserver01.domain.local|PRINTER01|PRINTER01|XeroxUPDPCL6|!260||!1|n|
-PRINTER02_85    omplusserver01.domain.local|PRINTER02|PRINTER02|XeroxUPDPCL6|!260||!1|n|
-
-PS C:\> Remove-OMDuplicateEPR -ShowDuplicateRecords
-Name            Value
-----            -----
-PRINTER01_35    omplusserver01.domain.local|PRINTER01|PRINTER01|XeroxUPDPCL6|!260||!1|n|
-PRINTER02_85    omplusserver01.domain.local|PRINTER02|PRINTER02|XeroxUPDPCL6|!260||!1|n|
-```
-
-[Jump to Top :arrow_up:](#)
-
-___
-
-### `Remove-OMEPR`
-
-###### <font color="red">[_Experimental_]</font>
-
-This removes EPR Records from the `eps_map` file, and notifies the Transform servers of the record removal
-This is an especially risky function, and has multiple built in safety precautions.
-The first step it takes is to create a backup of the `eps_map` file, with a naming convention of: `eps_map_datetime.bkp`
-The datetime syntax used is `yyMMdd_hhmmss`; so the current name as of this writing would be `eps_map_210322_111908.bkp`
-
-| Parameter Name              | Description |
-| :-------------------------------------------              | :---------- |
-| `MatchField`              | The name of the field used to determine which records to select for deleting. It is predefined as `EPR Record`, `Queue`, `EPS Base`, `Tray`, `Simplex/Duplex`, `Paper Size`, `RX`, `Media Type`|
-| `MatchType`               | This determines if the match should be a _simple match_ or a _regular expressions_ match; it defaults to _simple_|
-| `MatchPattern`            | This is the text string to define the matching pattern used by the `MatchType` |
-| `ReallyDoIt`              | This tells the function that you really do intend to make this change; this is one of the important safety switches |
-| `ThreshholdPercent`       | By default, this is set to 1 (percent), if the function will remove more than this percentage of the records, it will error out and not perform the function; this is another critical safety switch to this function |
-| `OverrideThreshold`       | This switch tells the function to ignore the `ThreshholdPercent` switch; this is a very dangerous switch, and must be used with extreme caution |
-
-##### _Example_
-
-```powershell
-PS C:\> $RemoveSplat = @{
-    MatchField      = 'EPR Record'
-    MatchType       = 'Simple'
-    MatchPattern    = 'PRINTER-0*'
-}
-PS C:\> Remove-OMEPR @RemoveSplat -Verbose
-The new eps_map will contain 6399 records; the old eps_map contains 6395 records
-These records will be removed:
-PRINTER01
-PRINTER02
-PRINTER03
-PRINTER04
-ReallyDoIt switch not specified, not updating the file
-
-PS C:\> Remove-OMEPR @RemoveSplat -Verbose -ReallyDoIt
-The new eps_map will contain 6399 records; the old eps_map contains 6395 records
-These records will be removed:
-PRINTER01
-PRINTER02
-PRINTER03
-PRINTER04
-WARNING: eps_map being updated
-
-PS C:\> $RemoveSplat = @{
-    MatchField      = 'EPR Record'
-    MatchType       = 'Simple'
-    MatchPattern    = '*PR*'
-}
-PS C:\> Remove-OMEPR @RemoveSplat -ReallyDoIt -Verbose
-The new eps_map will contain 2390 records; the old eps_map contains 6395 records
-These records will be removed:
-PRINTER01
-PRINTER02
-PRINTER03
-PRINTER04
-MYPRINTER01
-....
-ZZPRINTER50
-
-This action will remove more than 1% of the records from eps_map
-
-```
-
-___
-
-### `Remove-OMPrinter`
-
-This uses `lpadmin.exe` to delete the given printers by name; when the printers are deleted the function throws up a warning to remind the administrator to remove the OMPlus EPR Record for the printer.
-
-| Parameter Name | Description |
-| -- | -- |
-| `PrinterName` | The list of printers to remove |
-
-##### _Example_
-
-```powershell
-PS C:\> Get-OMPrinterList -Filter Office1Prt_* | ForEach-Object { Remove-OMPrinter -PrinterName $_ }
-WARNING: Do not forget to Remove the EPR Record for Office1Prt_001
-WARNING: Do not forget to Remove the EPR Record for Office1Prt_002
-WARNING: Do not forget to Remove the EPR Record for Office1Prt_003
-WARNING: Do not forget to Remove the EPR Record for Office1Prt_004
-```
-
-[Jump to Top :arrow_up:](#)
-
-___
-
-### `Remove-OMPrintJob`
-
-This function deletes print jobs that exists in the system. It has 4 modes of operation:
-
-1. By RID number: Deletes the job with the job number  (uses `dcccancel.exe`)
-2. By Age: Deletes all print jobs older than the specified time in minutes (uses `dccgrp.exe`)
-3. By Printer: Resets the printer, thereby deleting the print jobs going to that printer (uses `dccreset.exe`)
-4. By Status: Cancels all jobs with the given status (uses `dccgrp.exe`)
-
-| Parameter Name | Description |
-| :-- | :-- |
-| `RIDNumber` | [by RID number] The RIDNumber(s) of the print jobs to delete |
-| `ImmediatePurge` | [by RID number] adds the flag to automatically purges the jobs |
-| `JobAgeInMinutes` | [by Job Age] Jobs older than this number of minutes in age are cancelled |
-| `PrinterName` | [by the printer] This printer is reset, cancelling the jobs on this printer and disabling the printer |
-| `ResetSNMP` | [by the printer] Adds the flag to reset the SNMP data |
-| `ResetLock` | [by the printer] Adds the flag to reset the lock data |
-| `ResetToInactive` | [by the printer] Adds the flag to reset the printer, and set it to disabled |
-| `ResetActive` | [by the printer] Adds the flag to reset the printer, and set it back to enabled |
-| `Status` | [by Job Status] The jobs with this status are cancelled |
-
-##### _Examples_
-
-```powershell
-PS C:\> Remove-OMPrintJob -RIDNumber RID35332
-PS C:\> Remove-OMPrintJob -JobAgeInMinutes 60
-PS C:\> Remove-OMPrintJob -PrinterName Printer01
-WARNING: Don't forget to re-enable this printer: Printer01
-PS C:\> Remove-OMPrintJob -Status activ
-```
-
-[Jump to Top :arrow_up:](#)
-
-___
-
-## `Send-OMTestPage`
-
-Similar to the Test Page functionality of the graphical user interface, this script will send the configuration file of the printer to that printer as a print job.
-
-##### <font color="red">Experimental</font>
-
-| Parameter | Description |
-| --------- | :---------- |
-| `PrinterName` | The list of printers to send test pages |
-| `ShowOutput`  | Returns the output of stdout that is generated by `lpadmin.exe` |
-
-##### _Example_
-
-```powershell
-PS C:\Windows\system32> Send-OMTestPage -PrinterName Printer01
-
-PS C:\Windows\system32> Send-OMTestPage -PrinterName printer01 -ShowOutput
-Processing files...
-LPPNT5057I-dcclp: Queueing configuration from server01!username to PRINTER01 as RID99999/server0116826956612522_server0199999; simple, 1 pages
-```
-
-[Jump to Top :arrow_up:](#)
-
-___
-
-### `Remove-OMSecondaryMPSPrinters`
-
-#### _<font color="red">Temporarily removed</font>_
-
-When a printer is removed from the primary MPS server, the secondary server does not remove that same printer.
-Each MPS server maintains its own licensing, so this can result in the secondary server exceeding its license.
-This function will remove the printers that have not been removed from the secondary MPS server.  It has 3 modes of
-operation.
-
-1. ByDir  = The function directly compares the list of printer directories from the OMPlus installations to generate the list of printers to remove; this is the default mode of operation
-2. ByFile = The function takes in 2 lists of printers, and uses that to generate the list of printers to remove
-3. ByList = The function takes the list of printers from the primary MPS server, the list of printers from the secondary server, and generates the list of printers to remove
-
-| Parameter Name | Description |
-| :-- | :-- |
-| `PrimaryPrinterFile` | [byFile] The file containing the list of printers from the primary MPS server |
-| `SecondaryPrinterFile` | [byFile] The file containing the list of printers from the secondary MPS server |
-| `PrimaryMPSPrinterDirectory` | [byDir] The directory containing the printers from the primary MPS server; it uses the environment variables set by the module to locate the printers by default |
-| `SecondaryMPSPrinterDirectory` | [byDir] The directory containing the printers from the secondary MPS server; it uses the environment variables set by the module to locate the printers by default |
-| `PrimaryList` | [byList] The list of printers from the primary MPS server |
-| `SecondaryList` | [byList] The list of printers from the secondary MPS server |
-
-##### _Example_
-
-```powershell
-PS C:\> Remove-OMSecondaryMPSPrinters -SecondaryMPSIsTransform -WhatIf -Verbose
-$SecondaryMPSIsTransform switch is present, not deleting transform printers
-Removing this printer list from mpsserver02
-MyPrinter05
-MyPrinter06
-
-PS C:\> Remove-OMSecondaryMPSPrinters -Verbose
-$SecondaryMPSIsTransform switch is not present, any pt_transform printers will be deleted along with the rest
-WARNING: Do not forget to Remove the EPR Record for MyPrinter05
-WARNING: Do not forget to Remove the EPR Record for MyPrinter06
-WARNING: Do not forget to Remove the EPR Record for pt_transform_01
-WARNING: Do not forget to Remove the EPR Record for pt_transform_01
-
-
-```
-
-### `Set-OMPrinterConfiguration`
-
-##### _<font color="red">Experimental</font>_
-
-This function modifies an existing OMPlus printer. IPAddress, TCPPort, and LPRPort are automatically retrieved from the existing printer.
-
-| Parameter Name | Description |
-| :-------------- | :---------- |
-|`PrinterName` | The name of the printer to create|
-|`Comment` | This supplies the comment (`-ocmt`) parameter;|
-|`HasInternalWebServer` | This sets the _`Has Internal Web Server`_ flag for the printer; if _`CustomURL`_ is not supplied, the script tests for a web page on port `80`(`http`), and then on port `443`(`https`) if `80` does not respond; (`-ourl`)|
-|`CustomURL` | This is used with the _HasInternalWebServer_ to set the -ourl parameter, and must be used if the web page is not accessed by the IP address on a standard `http`(`80`) or `https`(`443`) port|
-|`ForceWebServer` | Used in combination with _HasInternalWebServer_ to set the `-ourl` port without verifying that the URL responds (http, https, custom)|
-|`PurgeTime` | Overrides the default purge time from the system for the printer; this value is in seconds (`-opurgetime`)|
-|`PageLimit` | Overrides the default page limit from the system for the printer (`-opagelimit`)|
-|`Notes` | This supplies the the Notes field (`-onoteinfo`)|
-|`SupportNotes` | Supplies the Support Notes field (`-osupport`)|
-|`WriteTimeout` | Overrides the default timeout value for print jobs for this printer (`-owritetimeout`)|
-|`TranslationTable` | Overrides the default translation table for the system for this printer (`-otrantrable`)|
-|`DriverType` | Sets the correct driver type|
-|`FormType` | Overrides the default form type for the printer (`-oform`)|
-|`PCAPPath` | Enables the PCAP capture for the printer, and sets the file path for the capture file (`-oPcap`)|
-|`UserFilterPath` | Sets a user defined filter script for print jobs (`-ousrfilter`); the file must exist on the system|
-|`Filter2` | Sets a secondary user defined filter script for print jobs (`-ofilter2`); the file must exist on the system|
-|`Filter3` | Sets a secondary user defined filter script for print jobs (`-ofilter3`); the file must exist on the system|
-|`CPSMetering` | Overrides the default characters per second metering for printer (`-ometering`)|
-|`Banner` | If used, and set to \$true, then `-obanner` is used and banner pages are injected between print jobs, if set to $false, then `-onobanner` is used|
-|`DoNotValidate` | Sets the -z flag so that lpadmin does not try to verify the printer's existence|
-|`LFtoCRLF` | If used, and set to \$true, then `-olfc` is used and LF characters are converted to CRLF characters, if set to $false, then `-onolfc` is used|
-|`CopyBreak` | If used, and set to \$true, then `-ocopybreak` is used and page breaks are inserted between print jobs, and if set to $false `-onocopybreak` is used, and page breaks are removed from between print jobs|
-|`FileBreak` | If used, and set to \$true, then `-ofilebreak` is used and page breaks are inserted between files submitted, and if set to $false, then `-onofilebreak` is used and page breaks between files are removed|
-|`InsertMissingFF` | If used, then if form feeds are missing between jobs, then they are inserted (`-ofilesometimes`)|
-|`IsTesting` | if used, displays the generated command line without actually creating the printer|
-|`IsFullTesting` | if used, displays all the supplied parameters, and then displays the generated command line|
-|`IsForEpic` | if used, it _sanitizes_ the record to match Epic standards - letters are converted to upper case, and spaces are replaced with hypens|
-
-##### _Example_
-
-```powershell
-PS C:\> $PrintSplat = @{
-    IsTesting     = $true
-    PrinterName   = 'TestPrinter'
-    Notes         = 'Test Notes; We added a update here'
-}
-PS C:\> Set-OMPrinterConfiguration @PrintSplat
-D:\OMPlus\Server\bin\lpadmin.exe -pTESTPRINTER -v10.0.4.112!9100 -onoteinfo="Test Notes; We added an update here"
-```
-
-[Jump to Top :arrow_up:](#)
-___
-
-## `Set-OMPrinterRedirection`
-
-##### _<font color="red">Experimental</font>_
-
-This sets a printer to send any incoming jobs to another printer instead. This is used when a printer is physically disabled, and the users need the print jobs to come out on another printer.
-
-| Parameter | Description |
-| --------- | :---------- |
-| `PrinterName`    | The name of the printer to redirect |
-| `AltPrinter`     | The name of the printer where the jobs should be sent |
-| `Reset`          | Disable the printer redirection |
-| `PrintDebugInfo` | Test switch to dump out debugging data for OMPlus |
-| `ReallyDoIt`     | This function is considered relatively dangerous, and without this switch the redirection or reset will not be performed |
-
-##### _Example_
-
-```powershell
-PS C:\> Set-OMPrinterAltDestination -PrinterName Printer01 -AltPrinter Printer02
-
-PS C:\> Set-OMPrinterRedirection -PrinterName Printer01 -Reset
-```
-
-[Jump to Top :arrow_up:](#)
-___
-
-### `Sync-OMSecondaryPrinters`
-
-#### _<font color="red">Temporarily Removed</font>_
-
-This function uses dmdestsync.exe to either push a printer from the primary MPS server, or pull it from the secondary (depending on where it is run from).
-
-| Parameter Name | Description |
-| :-- | :-- |
-| `PrinterName` | The specific printer(s) to pull/push; if it is set to 'All', it will sync all of the printers. With _All_ printers, it is a slow process.  |
-| `ShowProgress` | This will display a progress bar showing the printers as they are synchronized. |
-
-##### _Example_
-
-```powershell
-PS C:\Sync-OMSecondaryPrinters -PrinterName Printer01, Printer02
-
-PS C:\Sync-OMSecondaryPrinters -PrinterName All
-The PrinterName list contains "All", this will take some time
-```
-
-[Jump to Top :arrow_up:](#)
-
-___
-
-### `Test-Port`
-
-This is a generic function to test the reponsiveness of a remote machine on a specific TCP port.
-
-| Parameter Name | Description |
-| :-- | :-- |
-| `ComputerName` | The resolvable name or ip address to test |
-| `TCPPort` | The TCP port to test; it is defaulted to TCP/9100; other typical ports to test are 515 for LPR/LPD, 80/443 for web pages etc.|
-| `TimeOutinMilliseconds` | The timeout that the script will wait for, before giving up and returning `$false`.  It is defaulted to 3000 (3 seconds). |
-
-##### _Example_
-
-```powershell
-PS C:\> Test-Port -ComputerName 10.10.10.10 -TCPPort 9100
-True
-PS C:\> Test-Port -ComputerName 10.10.10.10 -TCPPort 515
-True
-PS C:\> Test-Port -ComputerName 10.10.10.10 -TCPPort 80
-True
-PS C:\> Test-Port -ComputerName 10.10.10.10 -TCPPort 443
-False
-```
-
-[Jump to Top :arrow_up:](#)
-
-___
-
-## `Update-OMEPR`
-
-##### _<font color="red">Experimental</font>_
-
-| Parameter | Description |
-| --------- | :---------- |
-| `Destination`  | The name of the printer/destination to modify records for; this can target multiple records (queues) at once |
-| `DriverName`   | The new drivername to apply to the EPR |
-| `DuplexOption` | The new duplex setting to apply to the EPR |
-| `IsRX`         | The new RX setting for the EPR |
-| `MediaType`    | The new media type to apply to the EPR |
-| `Override`     | |
-| `PaperSize`    | The new paper size to apply to the EPR |
-| `Queue`        | The specific EPR to update |
-| `TrayName`     | The new tray to apply to the EPR |
-
-##### _Example_
-
-[Jump to Top :arrow_up:](#)
-
-___
-
-### `Update-OMTransformServer`
-
-This function triggers the automatic update of the `eps_map` and other files from the primary MPS server to the secondary MPS server.
-It happens automatically when the Save button in the EPR Records dialog is clicked.  If the `eps_map` file is updated, and this function is not called, the Transform Servers are not aware of the new printers and updated EPR Records.
-It reads the `sendHosts` file and uses `pingmessage.exe` against the hosts in that file.
-
-There are no parameters for this function
-
-##### _Example_
-
-```powershell
-PS C:\> Update-OMTransformServer
-VERBOSE: Using pingmsg to update host: transformserver01.hchd.local
-VERBOSE: Triggering update for transformserver01.hchd.local
-VERBOSE: Using pingmsg to update host: transformserver02.hchd.local
-VERBOSE: Triggering update for transformserver02.hchd.local
-VERBOSE: Using pingmsg to update host: transformserver03.hchd.local
-VERBOSE: Triggering update for transformserver03.hchd.local
-VERBOSE: Using pingmsg to update host: transformserver04.hchd.local
-VERBOSE: Triggering update for transformserver04.hchd.local
-```
-
-[Jump to Top :arrow_up:](#)
+[Back to top](#function-index)
 
 ---
 
-## Known Bugs
+### New-OMEPSMapBackup
 
-<a name="bugs"></a>
+Copies the `eps_map` to `eps_map.yyyyMMdd_HHmm` in the same folder. Older backups are then deleted: every
+backup made today is kept, plus the 10 most recent from earlier days.
+Returns `$true` or `$false`. Primary MPS only. The commands that write the `eps_map` call this
+automatically.
+
+```powershell
+PS C:\> New-OMEPSMapBackup
+True
+```
+
+[Back to top](#function-index)
+
+---
+
+### New-OMPrinter
+
+Creates an OMPlus printer by building and running an `lpadmin.exe` command line. Primary MPS only, and it must run
+elevated. Supports `-WhatIf`, or use `-IsTesting` to see the command line without running it.
+
+| Parameter | Description |
+| :-------- | :---------- |
+| `Printer` | **(required)** Name of the new printer. Converted to upper case unless `AllowMixedCase` is used. |
+| `IPAddress` | **(required)** IP address or resolvable host name. |
+| `TCPPort` | TCP port, 1–65535. Default `9100`. Alias: `Port`. |
+| `LPRPort` | LPR/LPD queue name. Used instead of the TCP port. `none` is the same as leaving it out. |
+| `Model` | Printer model (from the `model` folder). |
+| `Mode` | Print mode. Default `termserv`. Other values: `netprint, pipe, windows, ipp, telnet, alttelnet, ftp, web, pager, fax, email, system, omplus, lpplus, directory, reptdist, ecivprinter, Virtual, scsi, parallel, serial`. |
+| `Comment` | Printer comment (`-ocmnt`). |
+| `HasInternalWebServer` | Sets the printer's URL to `http://<IPAddress>` (`-ourl`). |
+| `UseHTTPSforIntWebSrv` | Uses `https://` for the URL instead. |
+| `CustomURL` | URL to use with `HasInternalWebServer` (not validated). |
+| `DoNotValidate` | `lpadmin -z`: skips checking that the printer is reachable. Alias: `z`. |
+| `PurgeTime` | Seconds to keep a finished job before it is purged (`-opurgetime`). |
+| `PageLimit` | Maximum pages per job (`-opagelimit`). |
+| `Notes` / `SupportNotes` | Notes fields (`-onoteinfo` / `-osupport`). Double quotes are removed. |
+| `WriteTimeout` | Time a job has to finish (`-owritetime`). |
+| `TranslationTable` | Translation table (`-otrantable`). |
+| `FormType` | Form type (`-oform`). |
+| `PCAPPath` | Turns on packet capture to this file (`-oPcap`). |
+| `UserFilterPath`, `Filter2`, `Filter3` | User-defined filter scripts. |
+| `CPSMetering` | Characters-per-second limit (`-ometering`). |
+| `Banner`, `LFtoCRLF`, `CopyBreak`, `FileBreak` | `[bool]`: `$true` turns the option on, and `$false` explicitly turns it off. |
+| `InsertMissingFF` | Adds a form feed at the end of a file if there is none (`-ofilesometimes`). |
+| `LandingZone` / `CardAddress` | Landing zone printer and card reader address. `CardAddress` is required when a landing zone is set. Aliases: `LZ` / `CA`. |
+| `RX` | Prescription overlay: `n` (the default), `y` or `s` (selective). |
+| `UseEpicFormat` | Upper case, with spaces replaced by hyphens. |
+| `AllowMixedCase` | Keeps the printer name's case. |
+| `IsTesting` / `IsFullTesting` | Shows the command line (and, with `IsFullTesting`, all bound parameters) without running it. |
+
+```powershell
+PS C:\> $Printer = @{
+    Printer              = 'TestPrinter'
+    IPAddress            = '10.0.4.112'
+    Comment              = 'Lab printer'
+    HasInternalWebServer = $true
+    PurgeTime            = 45
+    Model                = 'omstandard.js'
+    Banner               = $false
+    IsTesting            = $true
+}
+PS C:\> New-OMPrinter @Printer
+"D:\OMPlus\Server\bin\lpadmin.exe" -pTESTPRINTER -v10.0.4.112!9100 -omode="termserv" -oLZ=none -oCA=none -ocmnt="Lab printer" -momstandard.js -opurgetime=45 -onobanner -oFO=n -oHD=n -oPG=y -oLG=0 -oDC=default -oCP=y -oRT=30 -oEM=none -oPD=n -oOP=none -oRX=n -ourl="http://10.0.4.112"
+```
+
+[Back to top](#function-index)
+
+---
+
+### New-OMSampleBulkImportFile
+
+Writes a CSV template for `New-OMBulkImport`, with the required columns plus any optional ones you choose.
+Supports `-WhatIf`.
+
+| Parameter | Description |
+| :-------- | :---------- |
+| `FilePath` | **(required)** Output file. |
+| `Delimiter` | Field delimiter. Default `,`. |
+| `PortType` | `TCPPort` (the default) or `LPRPort`. |
+| `OptionalParameter` | Optional columns to include: `Comment, Notes, SupportNotes, DoNotValidate, PurgeTime, PageLimit, WriteTimeout, TranslationTable, Model, Mode, PCAPPath, UserFilterPath, Filter2, Filter3, CPSMetering, InsertMissingFF, FormType, LFtoCRLF, CopyBreak, FileBreak, Banner, HasInternalWebServer, UseHTTPSforIntWebSrv, CustomURL, LandingZone, CardAddress, RX, UseEpicFormat, AllowMixedCase, IsTesting`. |
+| `IncludeComments` | Adds a second row explaining each column. |
+
+```powershell
+PS C:\> New-OMSampleBulkImportFile -FilePath C:\Temp\bulkimport.csv -OptionalParameter Comment, Notes, DoNotValidate, IsTesting
+
+# Contents of the file
+Printer,IPAddress,TCPPort,Comment,Notes,DoNotValidate,IsTesting
+```
+
+[Back to top](#function-index)
+
+---
+
+### Remove-OMDuplicateEPR
+
+Removes **exact** duplicate lines from the `eps_map` and keeps the first copy. Comments, blank lines, record order,
+line endings and BOM are preserved. If the same EPR appears on lines that are *not* identical, both lines are kept
+and a warning lists them. The live file is backed up, swapped in with a rename (retrying while it is locked),
+and pushed with `Update-OMTransformServer`. Primary MPS only. Supports `-WhatIf`.
+
+Returns an object with the original and final record counts, the lines removed, the EPRs that still appear
+more than once, and whether the file was replaced.
+
+| Parameter | Description |
+| :-------- | :---------- |
+| `FilePath` | Clean a copy instead of the live file. The role check and the transform update are skipped. |
+| `MaxAttempts` | Attempts to replace a locked file, 1–100. Default `20`. |
+| `RetryDelayMs` | Delay between attempts, 100–10000 ms. Default `1500`. |
+
+```powershell
+PS C:\> Remove-OMDuplicateEPR -WhatIf
+PS C:\> Remove-OMDuplicateEPR -Verbose
+PS C:\> Remove-OMDuplicateEPR -FilePath D:\Temp\eps_map.copy
+```
+
+[Back to top](#function-index)
+
+---
+
+### Remove-OMEPR
+
+Removes EPR records from the `eps_map` by EPR queue name or by destination printer, then updates the
+transform servers. Matching is exact: wildcards are deliberately not supported. Primary MPS only. Supports
+`-WhatIf` and `-Confirm`.
+
+Built-in safety measures:
+
+- The `eps_map` is always backed up first, and the command stops if the backup fails.
+- The command refuses to remove more than 1% of the records unless `-OverrideWarning` is used.
+- The command detects a change made to the `eps_map` while it is running.
+
+| Parameter | Description |
+| :-------- | :---------- |
+| `LocateBy` | **(required)** `EPR` (one queue) or `Destination` (every queue for a printer). |
+| `SearchTerm` | **(required)** One or more names to remove. |
+| `DoNotAppend` | Builds the new file but does not replace the `eps_map`. The temp file is kept for review. |
+| `SaveRemovedRecords` | Saves the removed lines to `removed_epr.yyyyMMdd_HHmm` in the system folder (the 20 most recent are kept). |
+| `OverrideWarning` | Allows removing more than 1% of the records. **Use with extreme caution.** |
+
+```powershell
+PS C:\> Remove-OMEPR -LocateBy Destination -SearchTerm LAB-10-38     # every queue for LAB-10-38
+PS C:\> Remove-OMEPR -LocateBy EPR -SearchTerm LAB-10-38-RX           # just that queue
+PS C:\> Remove-OMEPR -LocateBy EPR -SearchTerm OLD-01, OLD-02 -WhatIf
+```
+
+[Back to top](#function-index)
+
+---
+
+### Remove-OMPrinter
+
+Deletes printers with `lpadmin -x`. Primary MPS only. Supports `-WhatIf` and `-Confirm`. Without
+`-RemoveEPRs`, the printer's EPRs are left in place and a warning lists them.
+
+| Parameter | Description |
+| :-------- | :---------- |
+| `Printer` | **(required)** One or more printers. Accepts pipeline input. |
+| `RemoveEPRs` | Also removes the printers' EPRs (`Remove-OMEPR -LocateBy Destination`) and updates the transform servers. The 1% limit does not apply here. |
+| `SaveRemovedEPRs` | With `RemoveEPRs`, saves the removed lines to a `removed_epr.*` file. |
+| `DelayBetweenPrintersInSeconds` | Delay between printers, at least 2. Default `3`. |
+| `OnSecondaryMPS` | Used by `Remove-OMSecondaryMPSPrinter` to remove leftover printers on the secondary MPS. Refuses to run on the primary. Do not use it directly. |
+
+```powershell
+PS C:\> Remove-OMPrinter -Printer Printer1 -RemoveEPRs
+PS C:\> Get-OMPrinterList -Filter Office1Prt_* | Remove-OMPrinter -WhatIf
+```
+
+[Back to top](#function-index)
+
+---
+
+### Remove-OMPrintJob
+
+Cancels print jobs in one of four ways (parameter sets). Supports `-WhatIf`.
+
+1. **byRID:** cancels specific jobs with `dcccancel`.
+2. **byAge** (the default): cancels jobs older than N minutes with `dccgrp`.
+3. **byPrinter:** resets the printer with `dccreset`, which cancels its jobs. Primary MPS only, and you are reminded to re-enable the printer afterwards.
+4. **byStatus:** cancels every job in a status with `dccgrp`.
+
+| Parameter | Description |
+| :-------- | :---------- |
+| `RIDNumber` | **(required, byRID)** Job numbers. `81000` becomes `RI081000`, and `RI023489` is used as given. |
+| `ImmediatePurge` | (byRID) Purges the job immediately (`-k`). |
+| `JobAgeInMinutes` | **(required, byAge)** Cancels jobs older than this. |
+| `Printer` | **(required, byPrinter)** One or more printers to reset. |
+| `ResetSNMP` / `ResetLock` | (byPrinter) Resets the SNMP (`-s`) or lock (`-l`) flags. |
+| `ResetToInactive` | (byPrinter) Sets the printer to inactive and stops the active request (`-a`). |
+| `ResetActive` | (byPrinter) Moves the active request to `intrd` (`-r`). |
+| `Status` | **(required, byStatus)** `can`, `intrd`, `activ` or `ready`. |
+
+```powershell
+PS C:\> Remove-OMPrintJob -RIDNumber 81000, RI023489, 364
+PS C:\> Remove-OMPrintJob -JobAgeInMinutes 30
+PS C:\> Remove-OMPrintJob -Printer LAB-100-100, LAB-10-10
+WARNING: Don't forget to re-enable this printer: LAB-100-100
+WARNING: Don't forget to re-enable this printer: LAB-10-10
+PS C:\> Remove-OMPrintJob -Status intrd
+```
+
+[Back to top](#function-index)
+
+---
+
+### Remove-OMSecondaryMPSPrinter
+
+Removes printers that exist on the secondary MPS but no longer exist on the primary. A printer deleted on the primary
+is not deleted on the secondary, which can push the secondary over its license count. When run on the primary MPS,
+the removal is done on the secondary through PowerShell remoting, which needs the same version of the OMPlus module
+installed there. If the secondary is also a transform server, run this from the primary.
+Supports `-WhatIf` and `-Confirm`.
+
+| Parameter | Description |
+| :-------- | :---------- |
+| `PrimaryMPSPrinterDirectory` / `SecondaryMPSPrinterDirectory` | (byDir, the default) The `printers` folders to compare. They default to the local and admin-share paths. |
+| `PrimaryPrinterFile` / `SecondaryPrinterFile` | **(required, byFile)** Text files with one printer name per line. |
+| `PrimaryList` / `SecondaryList` | **(required, byList)** Lists of printer names. |
+| `SecondaryMPSIsTransform` | Keeps `pt_transform` printers on the secondary. |
+
+```powershell
+PS C:\> Remove-OMSecondaryMPSPrinter -WhatIf
+PS C:\> Remove-OMSecondaryMPSPrinter -PrimaryPrinterFile .\primary.txt -SecondaryPrinterFile .\secondary.txt
+PS C:\> Remove-OMSecondaryMPSPrinter -PrimaryList (Get-Content .\primary.txt) -SecondaryList (Get-OMPrinterList) -SecondaryMPSIsTransform
+```
+
+[Back to top](#function-index)
+
+---
+
+### Send-OMTestPage
+
+Sends a printer's configuration to it as a test page, the same way the GUI does. Runs on the primary or
+secondary MPS. Supports `-WhatIf` and `-Confirm`. Returns `PrinterName`, `Success`, `ExitCode`, `Output` and `Error` for
+each printer.
+
+| Parameter | Description |
+| :-------- | :---------- |
+| `Printer` | **(required)** One or more printers. Accepts pipeline input. |
+
+```powershell
+PS C:\> Send-OMTestPage -Printer Printer1, Printer2
+PS C:\> Get-OMPrinterList -Filter 'LAB-9-*' | Send-OMTestPage -WhatIf
+```
+
+[Back to top](#function-index)
+
+---
+
+### Send-OMTestZPLPage
+
+Sends a ZPL test label straight to a Zebra printer, either RAW on TCP 9100 (the default) or by LPR on TCP 515.
+
+| Parameter | Description |
+| :-------- | :---------- |
+| `IPAddress` | **(required)** One or more printer IP addresses. |
+| `LPR` | Sends by LPR instead of RAW. |
+| `QueueName` | (LPR only) The LPR queue name. Default `ZPL`. |
+
+```powershell
+PS C:\> Send-OMTestZPLPage -IPAddress 192.0.2.10 -Verbose
+PS C:\> Send-OMTestZPLPage -IPAddress 192.0.2.10 -LPR -QueueName ZPL
+```
+
+[Back to top](#function-index)
+
+---
+
+### Set-OMPrinter
+
+Changes an existing printer with `lpadmin.exe`. Any setting you do not supply is left unchanged. The current IP address
+and port are read from the printer, so a new printer is never created by mistake. Primary MPS only, and it must run
+elevated. Supports `-WhatIf`, or use `-IsTesting` to see the command line.
+
+Parameters are the same as for [New-OMPrinter](#new-omprinter), with these differences:
+
+- Only `Printer` is required. `IPAddress` and `TCPPort` keep their current values when they are not supplied.
+- Numeric and on/off parameters take text, so blank cells from a spreadsheet work: a blank `TCPPort` means `9100`,
+  a blank `LPRPort` means port `515`, and a blank `OpenTime` means `5`. `LPRPort none` means no change.
+- `OpenTime` is added: how long to keep trying to open the printer connection, 1–180.
+- If `IPAddress` changes and the printer's current URL points to the old IP address, the URL is updated to the new one.
+- `CustomURL` must be a valid absolute URL.
+- `LandingZone 'none'` removes the landing zone.
+- `HasInternalWebServer` has the alias `URL`.
+- There is no `UseEpicFormat`, `AllowMixedCase` or `DoNotValidate` parameter.
+
+```powershell
+PS C:\> Set-OMPrinter -Printer TESTPRINTER -Notes 'Moved to room 12' -IsTesting
+"D:\OMPlus\Server\bin\lpadmin.exe" -pTESTPRINTER -v10.0.4.112!9100 -onoteinfo="Moved to room 12"
+
+PS C:\> Set-OMPrinter -Printer TESTPRINTER -IPAddress 10.0.4.120 -WhatIf
+```
+
+[Back to top](#function-index)
+
+---
+
+### Set-OMPrinterRedirection
+
+Redirects a printer's incoming jobs to another printer with `dccswitch.exe` (for example, while the first printer is
+broken), or removes the redirection. Primary MPS only. Supports `-WhatIf`. **Nothing is changed unless `-ReallyDoIt` is used.**
+
+> The OMPlus user guide warns that this action can have unintended results, and says to contact support before using
+> it because there may be safer ways to get the same effect.
+
+| Parameter | Description |
+| :-------- | :---------- |
+| `Printer` | **(required)** The printer to redirect or reset. |
+| `AltPrinter` | **(required, switch set)** The printer that should receive the jobs. |
+| `Reset` | (reset set) Removes the redirection. |
+| `ReallyDoIt` | Confirms that you want the change made. |
+| `PrintDebugInfo` | Writes debugging output. |
+
+```powershell
+PS C:\> Set-OMPrinterRedirection -Printer Printer01 -AltPrinter Printer02 -ReallyDoIt
+PS C:\> Set-OMPrinterRedirection -Printer Printer01 -Reset -ReallyDoIt
+```
+
+[Back to top](#function-index)
+
+---
+
+### Show-OMPlusHealthCheck
+
+> **Work in progress.** It requires PowerShell remoting and the OMPlus module on every server, and it tries to
+> restart itself elevated when it is not run as an administrator.
+
+Runs selected checks against one or more OMPlus servers.
+
+| Parameter | Description |
+| :-------- | :---------- |
+| `ComputerName` | **(required)** The servers to check. Remote servers are reached through PowerShell remoting. |
+| `IncludeDCCInfo` | Includes `dccinfo` output. |
+| `IncludeImportantJobCounts` | Includes job counts for `ready`, `prntd`, `can` and `intrd`. Not needed with `IncludeAllJobCounts`, which covers them. |
+| `IncludeAllJobCounts` | Includes job counts for every status. |
+| `IncludeServices` | Includes the state of the OMPlus services, with notes. |
+| `IncludeDisabledQueues` | Includes the disabled queues (including `pt_transform` queues on transform servers). |
+| `IncludeEPSSyncStatus` | Compares `eps_map` hashes between the MPS and the transform servers. |
+
+```powershell
+PS C:\> Show-OMPlusHealthCheck -ComputerName mps01 -IncludeServices -IncludeImportantJobCounts -IncludeEPSSyncStatus
+```
+
+[Back to top](#function-index)
+
+---
+
+### Sync-OMSecondaryPrinter
+
+Synchronizes printer definitions between the MPS servers with `dmdestsync.exe`. On the primary it pushes printers to
+the secondary (`-d`), and on the secondary it pulls them from the primary (`-r`). Returns the `dmdestsync` output.
+
+| Parameter | Description |
+| :-------- | :---------- |
+| `Printer` | **(required)** One or more printers, or `All` (slow). Accepts pipeline input. |
+| `ShowProgress` | Shows a progress bar (not used with `All`). |
+
+```powershell
+PS C:\> Sync-OMSecondaryPrinter -Printer Printer01, Printer02
+PS C:\> Get-Content .\changed.txt | Sync-OMSecondaryPrinter -ShowProgress
+```
+
+[Back to top](#function-index)
+
+---
+
+### Test-Port
+
+Tests whether a TCP port answers within a timeout. Returns `$true` or `$false`.
+
+| Parameter | Description |
+| :-------- | :---------- |
+| `ComputerName` | **(required)** Host name or IP address. |
+| `TCPPort` | Port, 0–65535. Default `9100`. |
+| `TimeOutInSeconds` | Timeout. Default `3`. |
+
+```powershell
+PS C:\> Test-Port -ComputerName 10.10.10.10 -TCPPort 515
+True
+```
+
+[Back to top](#function-index)
+
+---
+
+### Test-PrinterPorts
+
+Tests several TCP ports on many printers in parallel (in a runspace pool), using Windows printer names, OMPlus printer names or
+IP addresses.
+
+| Parameter | Description |
+| :-------- | :---------- |
+| `WindowsPrinterName` | **(required, Windows)** Windows printer names. |
+| `OMPlusPrinterName` | **(required, OMPlus)** OMPlus printer names. |
+| `IPAddress` | **(required, IPaddress)** IP addresses. |
+| `TCPPort` | Ports to test, 1–65535. Default `80, 443, 515, 9100`. |
+| `SkipPorts` | Ports to leave out. |
+| `TimeOutInMilliseconds` | Timeout for each test, 1–300000. Default `3000`. |
+| `ThrottleLimit` | Maximum number of tests at once, 1–256. Default `32`. |
+
+```powershell
+PS C:\> Test-PrinterPorts -OMPlusPrinterName (Get-OMPrinterList -Filter lab-*) | Format-Table -AutoSize
+PrinterName PrinterIPAddress TCP80 TCP443 TCP515 TCP9100
+----------- ---------------- ----- ------ ------ -------
+LAB-01      198.51.100.1      True  False   True    True
+LAB-02      198.51.100.2      True   True   True    True
+```
+
+[Back to top](#function-index)
+
+---
+
+### Update-OMCurrentPrinterList
+
+Refreshes the module's cached printer list (`$Script:CurrentOMPrinterList`) from the printer configurations, and returns
+the list. Nothing else in the module reads the cache at present.
+
+| Parameter | Description |
+| :-------- | :---------- |
+| `ShowProgress` | Shows a progress bar. |
+| `ShowProgressThreshold` | Shows progress only when there are more printers than this. Default `50`. |
+
+[Back to top](#function-index)
+
+---
+
+### Update-OMEPR
+
+Changes the fields you supply on an existing EPR and leaves the rest as they are. Tray, paper size and media names are
+translated using the record's driver, or the new driver if `DriverName` is supplied. The `eps_map` is backed up first.
+Primary MPS only. Supports `-WhatIf` and `-Confirm`, and accepts pipeline input (all piped updates are written in one pass).
+
+| Parameter | Description |
+| :-------- | :---------- |
+| `Queue` | **(required)** The EPR queue name (exact match). Alias: `EPR`. |
+| `Destination` | New destination printer. Aliases: `OMQueueName`, `PrinterName`. |
+| `DriverName` | New driver. |
+| `TrayName` / `PaperSize` / `MediaType` | New names from `types.conf`. Use `None` to clear the field. |
+| `DuplexOption` | `None`, `Simplex`, `Horizontal` or `Vertical`. |
+| `IsRX` | `y` or `n`. |
+| `ServerName` | New server FQDN for the record. |
+| `DoNotBackup` | Skips the backup. |
+| `Override` | Continues even if the backup fails. |
+| `ShowRecords` | Shows each changed record on the verbose stream, even without `-Verbose`. |
+| `UpdateTransformServer` | Runs `Update-OMTransformServer` afterwards. Without it, run that command yourself to make the change take effect. |
+
+```powershell
+PS C:\> Update-OMEPR -Queue EPR_PHARM01 -Destination Printer02 -UpdateTransformServer
+PS C:\> Update-OMEPR -Queue EPR_PHARM01 -TrayName 'Tray 2' -PaperSize Letter -WhatIf
+```
+
+[Back to top](#function-index)
+
+---
+
+### Update-OMPlusTypesConf
+
+Reloads `%OMHOME%\system\types.conf` into the module's cache (`$Script:TypesConf`). Run it after `types.conf` changes.
+Does nothing on servers other than the primary MPS.
+
+```powershell
+PS C:\> Update-OMPlusTypesConf -Verbose
+VERBOSE: The OMPlus Types configuration file has been updated successfully
+```
+
+[Back to top](#function-index)
+
+---
+
+### Update-OMTransformServer
+
+Compares the `eps_map` hash on each transform server in the `sendHosts` file (through PowerShell remoting) with the one on
+the MPS. Where they differ, it runs `pingmsg.exe` for that server, so it copies the `eps_map` from the MPS `system` folder to its
+own `constants` folder. It then checks the hash again for up to 30 seconds, and writes a warning if the server still does not
+match. Primary MPS only. Changes made to the
+`eps_map` outside the OMPlus GUI are **not** replicated until this runs.
+
+| Parameter | Description |
+| :-------- | :---------- |
+| `HashAlgorithm` | `SHA1`, `SHA256` (the default), `SHA384`, `SHA512` or `MD5`. Used on both the MPS and the transform servers. |
+
+```powershell
+PS C:\> Update-OMTransformServer -Verbose
+VERBOSE: On PrimaryMPS, proceeding
+VERBOSE: On the primary MPS, continuing
+VERBOSE: The eps_map hashes are not the same; updating this host srvtran01
+VERBOSE: Using pingmsg to update host: srvtran01
+VERBOSE: The filehashes are identical; srvtran01 updated properly
+VERBOSE: The filehashes are identical for srvtran02; not running the update
+```
+
+[Back to top](#function-index)
+
+---
+
+## Removed and renamed functions
+
+| Old function | Use instead |
+| :----------- | :---------- |
+| `Disable-OMPrimaryMPS`, `Disable-OMTransformServer` | `Disable-OMServer` (detects the role) |
+| `Enable-OMPrimaryMPS`, `Enable-OMTransformServer` | `Enable-OMServer` (detects the role) |
+| `Set-OMPrinterConfiguration` | `Set-OMPrinter` |
+| `Get-OMEPRRecord`, `New-OMEPRRecord`, `Remove-OMEPRRecord`, `Update-OMEPRRecord` | `Get-OMEPR`, `New-OMEPR`, `Remove-OMEPR`, `Update-OMEPR` |
+| `New-OMEPRMulti` | Removed; run `New-OMEPR` once for each queue |
+| `Get-OMPlusClientData` | Removed |
+| `Remove-OMSecondaryMPSPrinters`, `Sync-OMSecondaryPrinters` | `Remove-OMSecondaryMPSPrinter`, `Sync-OMSecondaryPrinter` (singular) |
+| `Add-OMPlusLocation`, `Get-OMPlusLocation`, `Remove-OMPlusLocation` | Moved to `Deprecated\` and no longer loaded |
+
+Parameter changes since the previous README:
+
+- Every printer name parameter is now `-Printer` instead of `-PrinterName` (or `-Destination` on `Get-OMEPR` and `New-OMEPR`).
+  The old names still work as aliases. Two exceptions keep their names: `Update-OMEPR -Destination`, and
+  `Test-PrinterPorts -WindowsPrinterName`/`-OMPlusPrinterName`.
+- Result objects still have a `PrinterName` property.
+- `New-OMSampleBulkImportFile` now writes a `Printer` column instead of `PrinterName`. `New-OMBulkImport` accepts either.
+- Commands that take `-Printer` from the pipeline now also accept the output of `Get-OMPrinterConfiguration` and `Get-OMEPR`,
+  so `Get-OMEPR ... | Remove-OMPrinter` removes the printers, not the EPRs. Use `-WhatIf` first.
+- On `Get-OMEPR`, `-Queue` is the name for the EPR queue.
+- `Remove-OMEPR` now takes `-LocateBy EPR|Destination -SearchTerm`. The `MatchField`, `MatchPattern`, `ReallyDoIt` and threshold
+  parameters are gone; use `-WhatIf` and `-OverrideWarning`.
+- `New-OMPrinter -DriverType` is now `-Model`, and `-IsForEpic` is now `-UseEpicFormat`. `-ForceWebServer` has been removed.
+- `Remove-OMDuplicateEPR -ShowDuplicateRecords` has been removed. The command now returns a result object.
+
+## Known issues
+
+- `Remove-OMSecondaryMPSPrinter` and `Sync-OMSecondaryPrinter` are in files with plural names.
+- `Show-OMPlusHealthCheck` is a work in progress.
