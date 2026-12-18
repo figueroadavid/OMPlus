@@ -46,7 +46,6 @@ Function Update-OMEPR {
         Only the fields supplied are changed.  Use 'None' for TrayName, PaperSize, MediaType or DuplexOption
         to clear that field.  The queue name must match exactly; piped updates are all written in one pass.
         A name that is not defined for the driver leaves that record unchanged (with an error).
-        Every record is written with its trailing '|'.
         Without -UpdateTransformServer, run Update-OMTransformServer afterwards to make the change active.
     #>
     [cmdletbinding(SupportsShouldProcess)]
@@ -260,7 +259,7 @@ Function Update-OMEPR {
                 $Writer.WriteLine($Line)
             }
             foreach ($Record in $Records) {
-                # ConvertTo-OMEPSLine keeps the trailing '|' on every record
+                # ConvertTo-OMEPSLine joins the fields in eps_map order
                 $Writer.WriteLine(($Record | ConvertTo-OMEPSLine))
             }
         }

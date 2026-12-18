@@ -100,12 +100,12 @@ function Remove-OMDuplicateEPR {
     # ---- Read the file and remember its format and state ----
     $MapAtRead = Get-Item -LiteralPath $MapPath
     # Windows PowerShell 5.1 reads the size and time only when first used, so read them now, before the map can change
-    $null = $MapAtRead.Length
-    $Bytes     = [System.IO.File]::ReadAllBytes($MapPath)
-    $HasBOM    = $Bytes.Length -ge 3 -and $Bytes[0] -eq 0xEF -and $Bytes[1] -eq 0xBB -and $Bytes[2] -eq 0xBF
-    $Text      = [System.IO.File]::ReadAllText($MapPath)   # strips the BOM if there is one
-    $NewLine   = if ($Text.Contains("`r`n")) { "`r`n" } else { "`n" }
-    $EndsWithNewLine = $Text.EndsWith("`n")
+    $null               = $MapAtRead.Length
+    $Bytes              = [System.IO.File]::ReadAllBytes($MapPath)
+    $HasBOM             = $Bytes.Length -ge 3 -and $Bytes[0] -eq 0xEF -and $Bytes[1] -eq 0xBB -and $Bytes[2] -eq 0xBF
+    $Text               = [System.IO.File]::ReadAllText($MapPath)   # strips the BOM if there is one
+    $NewLine            = if ($Text.Contains("`r`n")) { "`r`n" } else { "`n" }
+    $EndsWithNewLine    = $Text.EndsWith("`n")
  
     $Lines = $Text -split "`r?`n"
     if ($EndsWithNewLine) {

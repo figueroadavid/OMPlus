@@ -55,8 +55,10 @@ To reload after editing: `Import-Module .\OMPlus.psd1 -Force`. The debugging tip
 ### eps_map handling (critical: production print routing depends on it)
 
 - Read it only with `Get-OMEPSMap`. It returns `@{ Preamble; EPSMap; FilePath; TimeStamp }`.
-- Build lines only with `ConvertTo-OMEPSLine`. **Every record ends with a trailing `|`**, which must never be
-  dropped. The helper also rejects field values that contain `|` or a line break.
+- Build lines only with `ConvertTo-OMEPSLine`, passing each field by name (`-Server`, `-EPR`, `-Destination`, `-Driver`,
+  `-Tray`, `-Duplex`, `-Paper`, `-RX`, `-Media`) or piping a record from `Get-OMEPSMap`. A record is exactly the nine
+  fields joined with `|`, with no extra separator: `server01|printer01|printer01|HPUPD5|!1|Vertical|!1|n|` (Media is
+  empty there, which is why the line ends in `|`). Never add or drop a field.
 - Writers (`New-OMEPR`, `Update-OMEPR`, `Remove-OMEPR`) follow this pattern; copy it:
   1. Check the server role.
   2. Back up first with `New-OMEPSMapBackup` (it returns a bool, and the caller throws on failure).

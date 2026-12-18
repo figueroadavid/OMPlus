@@ -15,7 +15,7 @@ Get-ChildItem -Path $PSScriptRoot\Public -File -Filter *.ps1 | Where-Object full
 $Script:CRLF                    = [System.Environment]::NewLine
 $Script:TAB                     = "`t"
 
-# eps_map record fields, in file order.  Every record also ends with a '|' after Media (see ConvertTo-OMEPSLine).
+# eps_map record fields, in file order.  A record is these fields joined with '|' (see ConvertTo-OMEPSLine).
 # Get-OMEPSMap, ConvertTo-OMEPSLine and every function that reads records rely on these names.
 $Script:EPSHeader = 'Server','EPR','Destination','Driver','Tray','Duplex','Paper','RX','Media'
 

@@ -6,8 +6,8 @@ function Get-OMEPSMap {
         Reads the eps_map file and splits it into the preamble (the comment lines) and the records.
         Each record is split on '|' into the fields named in $Script:EPSHeader:
             Server, EPR, Destination, Driver, Tray, Duplex, Paper, RX, Media
-        Every eps_map record ends with a '|' after the media type field.  Use ConvertTo-OMEPSLine to turn a
-        record back into its eps_map line; it adds the trailing '|' back.
+        A record is the nine fields joined with '|'; Media is the last field and is empty when no media type
+        is set, so such a line ends in '|'.  Use ConvertTo-OMEPSLine to turn a record back into its eps_map line.
         The lines are split directly rather than read as CSV, so a '"' in a field is kept as a normal character.
 
         Returns a hashtable:
@@ -43,7 +43,7 @@ function Get-OMEPSMap {
     .NOTES
         Comment lines are lines whose first non-space character is '#'; blank lines are skipped.
         Throws when not on the primary MPS or a transform server (the secondary MPS has no eps_map),
-        or when the file does not exist.  A record with the wrong number of fields is skipped with a warning.
+        or when the file does not exist.  A line with fewer than nine fields leaves the missing fields empty; extra fields are ignored.
     #>
     [CmdletBinding()]
     [OutputType([hashtable])]

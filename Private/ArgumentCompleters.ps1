@@ -124,6 +124,7 @@ $OMCompleterRegistrations = @(
     @{ Completer = 'Printer';     Parameter = 'AltPrinter';  Commands = 'Set-OMPrinterRedirection' }
     @{ Completer = 'LandingZone'; Parameter = 'LandingZone'; Commands = 'New-OMPrinter', 'Set-OMPrinter' }
     @{ Completer = 'Driver';      Parameter = 'DriverName';  Commands = 'New-OMEPR', 'Update-OMEPR' }
+    @{ Completer = 'Driver';      Parameter = 'Driver';      Commands = 'Get-OMEPR' }
     @{ Completer = 'Driver';      Parameter = 'DriverType';  Commands = 'Get-OMTypeTable' }
     @{ Completer = 'TypeTable';   Parameter = 'TrayName';    Commands = 'New-OMEPR', 'Update-OMEPR' }
     @{ Completer = 'TypeTable';   Parameter = 'PaperSize';   Commands = 'New-OMEPR', 'Update-OMEPR' }

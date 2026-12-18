@@ -32,7 +32,7 @@ AfterAll {
 # the command starts, even when piped rows carry their own ServerName.
 Describe 'New-OMEPR' {
     BeforeEach {
-        New-TestEnvironment -Lines $script:Header, ('{0}|ZZ-108-37|ZZ-108-37|LexUPDv2|!1||!1|n||' -f $script:Srv)
+        New-TestEnvironment -Lines $script:Header, ('{0}|ZZ-108-37|ZZ-108-37|LexUPDv2|!1||!1|n|' -f $script:Srv)
         Mock Get-OMServerRole { 'MPS' }
         Mock Get-OMEPSMap { Read-OMTestEPSMap -Path $script:EPSMapPath }
         Mock Get-OMTypeTable { $script:Tables[('{0}|{1}' -f $DriverType, $Display)] }
@@ -41,19 +41,19 @@ Describe 'New-OMEPR' {
     }
 
     Context 'building the record' {
-        It 'builds a 9-field record, ending in |, with the IDs for the names given' {
+        It 'builds a 9-field record with the IDs for the names given' {
             $Result = New-OMEPR -Queue 'ZZ-108-37-T4$' -Printer 'ZZ-108-37' -DriverName 'LexUPDv2' -TrayName 'Tray 4' -PaperSize 'Legal' -MediaType 'Labels' -DuplexOption 'Vertical' -IsRX 'y' -ServerName $script:Srv
-            $Result | Should -Be ('{0}|ZZ-108-37-T4$|ZZ-108-37|LexUPDv2|!257|Vertical|!5|y|!260|' -f $script:Srv)
+            $Result | Should -Be ('{0}|ZZ-108-37-T4$|ZZ-108-37|LexUPDv2|!257|Vertical|!5|y|!260' -f $script:Srv)
         }
 
         It 'leaves tray, duplex, paper and media empty and RX n by default' {
             New-OMEPR -Queue 'ZZ-108-37-B' -Printer 'ZZ-108-37' -DriverName 'LexUPDv2' -ServerName $script:Srv |
-                Should -Be ('{0}|ZZ-108-37-B|ZZ-108-37|LexUPDv2||||n||' -f $script:Srv)
+                Should -Be ('{0}|ZZ-108-37-B|ZZ-108-37|LexUPDv2||||n|' -f $script:Srv)
         }
 
         It 'treats blank DuplexOption and IsRX (CSV cells) as None and n' {
             New-OMEPR -Queue 'ZZ-108-37-B' -Printer 'ZZ-108-37' -DriverName 'LexUPDv2' -DuplexOption '' -IsRX '' -ServerName $script:Srv |
-                Should -Be ('{0}|ZZ-108-37-B|ZZ-108-37|LexUPDv2||||n||' -f $script:Srv)
+                Should -Be ('{0}|ZZ-108-37-B|ZZ-108-37|LexUPDv2||||n|' -f $script:Srv)
         }
 
         It 'writes RX in lower case' {
@@ -96,7 +96,7 @@ Describe 'New-OMEPR' {
 
         It 'warns and leaves the type fields empty for a driver that is not in types.conf' {
             $Result = New-OMEPR -Queue 'ZEB-1' -Printer 'ZZ-108-37' -DriverName 'ZebraZPL' -TrayName 'Tray 1' -ServerName $script:Srv -WarningVariable Warn -WarningAction SilentlyContinue
-            $Result | Should -Be ('{0}|ZEB-1|ZZ-108-37|ZebraZPL||||n||' -f $script:Srv)
+            $Result | Should -Be ('{0}|ZEB-1|ZZ-108-37|ZebraZPL||||n|' -f $script:Srv)
             "$Warn" | Should -Match 'not in types.conf'
             Should -Invoke Get-OMTypeTable -Times 0 -Exactly
         }
@@ -155,7 +155,7 @@ Describe 'New-OMEPR' {
             $Result = @($Rows | New-OMEPR -ServerName $script:Srv -Append -WarningAction SilentlyContinue)
             $Result | Should -HaveCount 2
             Should -Invoke New-OMEPSMapBackup -Times 1 -Exactly
-            $Expected = (@($script:Header, ('{0}|ZZ-108-37|ZZ-108-37|LexUPDv2|!1||!1|n||' -f $script:Srv), $Result[0], $Result[1]) -join "`r`n") + "`r`n"
+            $Expected = (@($script:Header, ('{0}|ZZ-108-37|ZZ-108-37|LexUPDv2|!1||!1|n|' -f $script:Srv), $Result[0], $Result[1]) -join "`r`n") + "`r`n"
             Get-TestEPSMapText | Should -BeExactly $Expected
         }
 

@@ -264,15 +264,23 @@ LexUPDv2                       Lexmark Universal v2
 
 ### Get-OMEPR
 
-Returns EPR (Epic Print Record) entries from the `eps_map`, by printer or by queue. By default the name must
-match exactly (ignoring case).
+Returns EPR (Epic Print Record) entries from the `eps_map`, searched by any of their fields. Every field given must
+match, and by default each must match exactly (ignoring case). With no field given, every record is returned. Use `none`
+to find records where a field is empty (for example `-Media none`).
 
 | Parameter | Description |
 | :-------- | :---------- |
-| `Printer` | **(required, byPrinter)** The OMPlus destination/printer; returns every queue for it. Aliases: `Destination`, `OMQueue`. |
-| `Queue` | **(required, byQueue)** The EPR queue name. Alias: `EPR`. |
+| `Printer` | The OMPlus destination/printer; returns every queue for it. Taken from the pipeline by property name. Aliases: `Destination`, `OMQueue`. |
+| `Queue` | The EPR queue name. Taken from the pipeline by property name. Alias: `EPR`. |
+| `Server` | The server field of the record. |
+| `Driver` | The driver type, as named in `types.conf`. |
+| `Tray` | The tray, by its ID (`!260`) or by its `types.conf` name for the record's driver (`Tray 2`). |
+| `Duplex` | The duplex setting, by its eps_map value (`Horizontal`, `Vertical`) or its Java client name (`Short Edge`, `Long Edge`). |
+| `Paper` | The paper size, by its ID (`!1`) or by its `types.conf` name (`Letter`). |
+| `RX` | The RX flag (`y` or `n`). |
+| `Media` | The media type, by its ID (`!257`) or by its `types.conf` name (`Labels`). |
 | `RetrieveNames` | Translates tray, paper size and media IDs into their `types.conf` names, and shows duplex as Short Edge/Long Edge, as in the Java client. Reads `system\types.conf` on the primary MPS and `constants\types.conf` on a transform server; if the file is missing, a warning is shown and the IDs are returned. |
-| `UseRegex` | Matches `Printer`/`Queue` as a regular expression anywhere in the name. |
+| `UseRegex` | Matches every field given as a regular expression anywhere in the field. |
 
 ```powershell
 PS C:\> Get-OMEPR -Printer PRINTER01 | Format-Table -AutoSize
@@ -285,7 +293,13 @@ PS C:\> Get-OMEPR -Queue PRINTER01-RX -RetrieveNames | Format-Table -AutoSize
 Server                    Queue           Printer     Driver      Tray    Duplex  Paper   RX  Media
 ------                    -----           -------     ------      ----    ------  -----   --  -----
 servername.domain.local   PRINTER01-RX    PRINTER01   LexUPDv2    Tray 2  none    Letter  n   none
+
+PS C:\> Get-OMEPR -Driver LexUPDv2 -Tray 'Tray 2' -RX y      # LexUPDv2 EPRs on Tray 2 marked RX
+PS C:\> Get-OMEPR -Media none -Duplex 'Long Edge'         # no media type, duplex on the long edge
 ```
+
+Tray, paper and media names are looked up in `types.conf`. If it is missing, a warning is shown and those fields are
+only matched by their IDs.
 
 [Back to top](#function-index)
 
@@ -305,8 +319,8 @@ Reads the `eps_map` and returns a hashtable:
 ```
 
 Each record has the properties `Server`, `EPR`, `Destination`, `Driver`, `Tray`, `Duplex`, `Paper`, `RX`
-and `Media`. In the file, every record ends with a `|` after the media field. Records with the wrong number of fields are skipped
-with a warning. By default the file is `system\eps_map` on the primary MPS or `constants\eps_map` on a
+and `Media`. In the file, a record is the nine fields joined with `|`. Media is last and is empty when no media type is set, so
+such a line ends in `|`. A line with fewer than nine fields leaves the missing fields empty. By default the file is `system\eps_map` on the primary MPS or `constants\eps_map` on a
 transform server. It throws on the secondary MPS.
 
 | Parameter | Description |

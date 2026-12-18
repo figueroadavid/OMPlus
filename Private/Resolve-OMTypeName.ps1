@@ -16,6 +16,9 @@ function Resolve-OMTypeName {
         The ID to translate, with or without the leading '!'.
     .PARAMETER Label
         The word used for the ID in the warning message, e.g. 'Tray'.  Defaults to 'ID'.
+    .PARAMETER Quiet
+        Returns the raw value for an undefined ID without the warning.  Used when searching, where the record
+        may not be shown at all.
     .EXAMPLE
         PS C:\> Resolve-OMTypeName -TypesConf $Script:TypesConf -Driver 'HPLJ4' -ElementPath 'TRAYS/TRAY' -Value '!260' -Label 'Tray'
         Tray 2
@@ -28,7 +31,8 @@ function Resolve-OMTypeName {
         [Parameter(Mandatory)] [string]$Driver,        # exact types.conf spelling (XPath is case-sensitive)
         [Parameter(Mandatory)] [ValidateSet('TRAYS/TRAY', 'PSIZE/PAPER', 'MTYPE/MEDIA')] [string]$ElementPath,
         [AllowEmptyString()] [AllowNull()] [string]$Value,
-        [string]$Label = 'ID'
+        [string]$Label = 'ID',
+        [switch]$Quiet
     )
 
     if ([string]::IsNullOrWhiteSpace($Value)) { return 'none' }
@@ -41,6 +45,8 @@ function Resolve-OMTypeName {
     if ($Node) {
         return $Node.InnerText.Trim()
     }
-    Write-Warning -Message ('{0} ID {1} is not defined for driver {2}; showing the raw value' -f $Label, $Value, $Driver)
+    if (-not $Quiet) {
+        Write-Warning -Message ('{0} ID {1} is not defined for driver {2}; showing the raw value' -f $Label, $Value, $Driver)
+    }
     $Value
 }

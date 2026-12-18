@@ -9,7 +9,7 @@ Function New-OMPrinter {
     .EXAMPLE
         PS C:\> $PrintSplat = @{
             IsTesting 				= $true
-            Printer 			= 'TestPrinter'
+            Printer 			    = 'TestPrinter'
             IPAddress 				= '10.0.4.112'
             TCPPort					= 9100
             Comment 				= 'Beaker'

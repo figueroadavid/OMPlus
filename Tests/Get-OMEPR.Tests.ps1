@@ -60,6 +60,77 @@ Describe 'Get-OMEPR' {
         }
     }
 
+    Context 'searching by field' {
+        It 'returns every record when no field is given' {
+            @(Get-OMEPR).Count | Should -Be 6
+        }
+
+        It 'finds records by server' {
+            @(Get-OMEPR -Server 'srv1.domain.local').Count | Should -Be 6
+            Get-OMEPR -Server 'srv2.domain.local' | Should -BeNullOrEmpty
+        }
+
+        It 'finds records by driver, ignoring case' {
+            @(Get-OMEPR -Driver 'ZebraZPL').Queue | Should -Be @('ZEB-1')
+            @(Get-OMEPR -Driver 'lexupdv2').Count | Should -Be 4
+        }
+
+        It 'finds a tray by its types.conf name or by its ID' {
+            @(Get-OMEPR -Tray 'Tray 1').Queue | Should -Be @('ZZ-108-37', 'HP-1')
+            @(Get-OMEPR -Tray '!1').Queue | Should -Be @('ZZ-108-37', 'ZEB-1')
+        }
+
+        It 'finds paper sizes and media types by name' {
+            @(Get-OMEPR -Paper 'Legal').Queue | Should -Be @('ZZ-108-37-RX$')
+            @(Get-OMEPR -Media 'Plain').Queue | Should -Be @('ZZ-108-37')
+        }
+
+        It 'does not warn about undefined IDs on records it is only searching' {
+            $null = Get-OMEPR -Tray 'Tray 4' -WarningVariable Warn
+            $Warn | Should -BeNullOrEmpty
+        }
+
+        It 'finds duplex by the eps_map value or the Java client name' {
+            @(Get-OMEPR -Duplex 'Vertical').Queue | Should -Be @('ZZ-108-37-RX$')
+            @(Get-OMEPR -Duplex 'Long Edge').Queue | Should -Be @('ZZ-108-37-RX$')
+            @(Get-OMEPR -Duplex 'short edge').Queue | Should -Be @('ZZ-108-37', 'ZEB-1')
+        }
+
+        It 'finds records by RX' {
+            @(Get-OMEPR -RX 'y').Queue | Should -Be @('ZZ-108-37-RX$')
+        }
+
+        It 'matches an empty field with none' {
+            @(Get-OMEPR -RX 'none').Queue | Should -Be @('ZZ-108-37-T2$')
+            @(Get-OMEPR -Media 'none').Count | Should -Be 5
+        }
+
+        It 'requires every field given to match' {
+            @(Get-OMEPR -Printer 'ZZ-108-37' -RX 'n').Queue | Should -Be @('ZZ-108-37')
+            Get-OMEPR -Printer 'ZZ-108-37' -Driver 'ZebraZPL' | Should -BeNullOrEmpty
+        }
+
+        It 'uses every field as a pattern with -UseRegex' {
+            @(Get-OMEPR -Tray '^Tray [12]$' -UseRegex).Queue | Should -Be @('ZZ-108-37', 'ZZ-108-37-T2$', 'HP-1')
+            @(Get-OMEPR -Driver '^hp' -UseRegex).Queue | Should -Be @('HP-1')
+        }
+
+        It 'searches each piped object only by the properties it has' {
+            $Piped = [pscustomobject]@{ Queue = 'HP-1' }, [pscustomobject]@{ Printer = 'ZEB-1' }
+            @($Piped | Get-OMEPR).Queue | Should -Be @('HP-1', 'ZEB-1')
+        }
+
+        It 'warns and matches tray, paper and media by ID only when types.conf is missing' {
+            Remove-Item -LiteralPath ([System.IO.Path]::Combine($env:OMHOME, 'system', 'types.conf'))
+            try {
+                @(Get-OMEPR -Tray '!257' -WarningVariable Warn -WarningAction SilentlyContinue).Queue | Should -Be @('ZZ-108-37-RX$')
+                "$Warn" | Should -Match 'only matched by their IDs'
+                Get-OMEPR -Tray 'Tray 4' -WarningAction SilentlyContinue | Should -BeNullOrEmpty
+            }
+            finally { New-OMTestTypesConf -Path ([System.IO.Path]::Combine($env:OMHOME, 'system', 'types.conf')) }
+        }
+    }
+
     Context 'output without -RetrieveNames' {
         It 'outputs Server, Queue, Printer, Driver, Tray, Duplex, Paper, RX, Media with the raw values' {
             $Result = Get-OMEPR -Queue 'ZZ-108-37-RX$'

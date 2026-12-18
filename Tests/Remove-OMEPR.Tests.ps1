@@ -12,8 +12,8 @@ BeforeAll {
         $Lines = [System.Collections.Generic.List[string]]::new()
         $Lines.Add('# eps_map preamble')
         $Lines.Add($script:Header)
-        foreach ($N in 1..100) { $Lines.Add(('srv1.domain.local|P-{0:000}|P-{0:000}|LexUPDv2|!1||!1|n||' -f $N)) }
-        foreach ($EPR in 'ZZ-108-37', 'ZZ-108-37-RX$', 'ZZ-108-37-T2$') { $Lines.Add(('srv1.domain.local|{0}|ZZ-108-37|LexUPDv2|!1||!1|n||' -f $EPR)) }
+        foreach ($N in 1..100) { $Lines.Add(('srv1.domain.local|P-{0:000}|P-{0:000}|LexUPDv2|!1||!1|n|' -f $N)) }
+        foreach ($EPR in 'ZZ-108-37', 'ZZ-108-37-RX$', 'ZZ-108-37-T2$') { $Lines.Add(('srv1.domain.local|{0}|ZZ-108-37|LexUPDv2|!1||!1|n|' -f $EPR)) }
         Set-Content -LiteralPath $script:EPSMapPath -Value $Lines
     }
     function Get-TestRecordLines { @(Get-Content -LiteralPath $script:EPSMapPath | Where-Object { $_ -and $_ -notmatch '^\s*#' }) }
@@ -37,9 +37,9 @@ Describe 'Remove-OMEPR' {
             $Result = Remove-OMEPR -LocateBy EPR -SearchTerm 'ZZ-108-37-RX$' -Verbose:$false 4>$null
             $Lines = Get-TestRecordLines
             $Lines | Should -HaveCount 102
-            $Lines | Should -Not -Contain 'srv1.domain.local|ZZ-108-37-RX$|ZZ-108-37|LexUPDv2|!1||!1|n||'
-            $Lines[0] | Should -Be 'srv1.domain.local|P-001|P-001|LexUPDv2|!1||!1|n||'
-            $Lines[-1] | Should -Be 'srv1.domain.local|ZZ-108-37-T2$|ZZ-108-37|LexUPDv2|!1||!1|n||'
+            $Lines | Should -Not -Contain 'srv1.domain.local|ZZ-108-37-RX$|ZZ-108-37|LexUPDv2|!1||!1|n|'
+            $Lines[0] | Should -Be 'srv1.domain.local|P-001|P-001|LexUPDv2|!1||!1|n|'
+            $Lines[-1] | Should -Be 'srv1.domain.local|ZZ-108-37-T2$|ZZ-108-37|LexUPDv2|!1||!1|n|'
             $Result.BeginningRecords | Should -Be 103
             $Result.EndRecords | Should -Be 102
             $Result.RemovedRecords | Should -Be 1
@@ -155,11 +155,11 @@ Describe 'Remove-OMEPR' {
     Context 'when the eps_map changes while the command runs' {
         It 'does not replace it, writes an error and keeps the new file' {
             # Get-Date names the new file, after the eps_map was read and before it is replaced
-            Mock Get-Date { Add-Content -LiteralPath $script:EPSMapPath -Value 'srv1.domain.local|LATE-1|LATE-1|LexUPDv2|!1||!1|n||'; '20261211_093000' } -ParameterFilter { $Format -eq 'yyyyMMdd_HHmmss' }
+            Mock Get-Date { Add-Content -LiteralPath $script:EPSMapPath -Value 'srv1.domain.local|LATE-1|LATE-1|LexUPDv2|!1||!1|n|'; '20261211_093000' } -ParameterFilter { $Format -eq 'yyyyMMdd_HHmmss' }
             $Output = @(Remove-OMEPR -LocateBy EPR -SearchTerm 'P-001' 2>&1 4>$null)
             "$($Output | Where-Object { $_ -is [System.Management.Automation.ErrorRecord] })" | Should -Match 'changed while this command was running'
-            Get-TestRecordLines | Should -Contain 'srv1.domain.local|P-001|P-001|LexUPDv2|!1||!1|n||'
-            Get-TestRecordLines | Should -Contain 'srv1.domain.local|LATE-1|LATE-1|LexUPDv2|!1||!1|n||'
+            Get-TestRecordLines | Should -Contain 'srv1.domain.local|P-001|P-001|LexUPDv2|!1||!1|n|'
+            Get-TestRecordLines | Should -Contain 'srv1.domain.local|LATE-1|LATE-1|LexUPDv2|!1||!1|n|'
             $Result = $Output | Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] }
             $Result.Replaced | Should -BeFalse
             Test-Path -LiteralPath $Result.TempFile | Should -BeTrue
@@ -175,14 +175,14 @@ Describe 'Remove-OMEPR' {
         It 'writes the removed records to removed_epr.yyyyMMdd_HHmm, starting with the header' {
             $Result = Remove-OMEPR -LocateBy EPR -SearchTerm 'P-001' -SaveRemovedRecords 4>$null
             $Result.RemovedRecordsFile | Should -Be $script:RemovedFile
-            @(Get-Content -LiteralPath $script:RemovedFile) | Should -Be @($script:Header, 'srv1.domain.local|P-001|P-001|LexUPDv2|!1||!1|n||')
+            @(Get-Content -LiteralPath $script:RemovedFile) | Should -Be @($script:Header, 'srv1.domain.local|P-001|P-001|LexUPDv2|!1||!1|n|')
         }
 
         It 'appends a second run in the same minute without a second header' {
             $null = Remove-OMEPR -LocateBy EPR -SearchTerm 'P-001' -SaveRemovedRecords 4>$null
             $null = Remove-OMEPR -LocateBy EPR -SearchTerm 'P-002' -SaveRemovedRecords 4>$null
             @(Get-Content -LiteralPath $script:RemovedFile) | Should -Be @($script:Header,
-                'srv1.domain.local|P-001|P-001|LexUPDv2|!1||!1|n||', 'srv1.domain.local|P-002|P-002|LexUPDv2|!1||!1|n||')
+                'srv1.domain.local|P-001|P-001|LexUPDv2|!1||!1|n|', 'srv1.domain.local|P-002|P-002|LexUPDv2|!1||!1|n|')
         }
 
         It 'keeps only the 20 newest removed_epr files' {

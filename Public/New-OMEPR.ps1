@@ -283,9 +283,19 @@ Function New-OMEPR {
         $RXField     = if ([string]::IsNullOrWhiteSpace($IsRX)) { 'n' } else { $IsRX.ToLower() }
         $Server      = if ([string]::IsNullOrWhiteSpace($ServerName)) { [System.Net.Dns]::GetHostEntry($env:COMPUTERNAME).HostName } else { $ServerName.Trim() }
  
-        # Field order matches the eps_map header: #Server|PrinterPath|Queue|CType|Tray|Duplex|Size|RX|Media|
-        # ConvertTo-OMEPSLine adds the trailing '|' that every eps_map record ends with
-        $Record = ConvertTo-OMEPSLine -Field $Server, $EPRName, $QueueName, $DriverName, $TrayField, $DuplexField, $SizeField, $RXField, $MediaField
+        # ConvertTo-OMEPSLine writes the fields in eps_map order, whatever order they are named in here
+        $LineArgs = @{
+            Server      = $Server
+            EPR         = $EPRName
+            Destination = $QueueName
+            Driver      = $DriverName
+            Tray        = $TrayField
+            Duplex      = $DuplexField
+            Paper       = $SizeField
+            RX          = $RXField
+            Media       = $MediaField
+        }
+        $Record = ConvertTo-OMEPSLine @LineArgs
  
         [void]$ExistingEPRs.Add($EPRName)
         $NewRecords.Add($Record)
