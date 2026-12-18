@@ -119,7 +119,7 @@ $OMCompleters = @{
 
 # Completer name -> parameter name -> commands.  Use each command's real parameter name (not an alias).
 $OMCompleterRegistrations = @(
-    @{ Completer = 'Printer';     Parameter = 'Printer';     Commands = 'Connect-OMPrinterURL', 'Disable-OMPrinter', 'Enable-OMPrinter', 'Get-OMCaseSensitivePrinterName', 'Get-OMEPR', 'Get-OMInitialPrinterConfiguration', 'Get-OMPrinterConfiguration', 'New-OMEPR', 'Remove-OMPrinter', 'Remove-OMPrintJob', 'Send-OMTestPage', 'Set-OMPrinter', 'Set-OMPrinterRedirection', 'Sync-OMSecondaryPrinter' }
+    @{ Completer = 'Printer';     Parameter = 'Printer';     Commands = 'Connect-OMPrinterURL', 'Disable-OMPrinter', 'Enable-OMPrinter', 'Get-OMCaseSensitivePrinterName', 'Get-OMEPR', 'Get-OMPrinterConfiguration', 'New-OMEPR', 'Remove-OMPrinter', 'Remove-OMPrintJob', 'Send-OMTestPage', 'Set-OMPrinter', 'Set-OMPrinterRedirection', 'Sync-OMSecondaryPrinter' }
     @{ Completer = 'Printer';     Parameter = 'Destination'; Commands = 'Update-OMEPR' }
     @{ Completer = 'Printer';     Parameter = 'AltPrinter';  Commands = 'Set-OMPrinterRedirection' }
     @{ Completer = 'LandingZone'; Parameter = 'LandingZone'; Commands = 'New-OMPrinter', 'Set-OMPrinter' }

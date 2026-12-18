@@ -77,7 +77,6 @@ function Get-OMEPSMap {
     $Preamble    = [System.Collections.Generic.List[string]]::new()
     $Records     = [System.Collections.Generic.List[pscustomobject]]::new()
     $LineNumber  = 0
-    $MissingTrailing = [System.Collections.Generic.List[int]]::new()
 
     foreach ($Line in $RawEPSMap) {
         $LineNumber++
@@ -90,28 +89,12 @@ function Get-OMEPSMap {
         }
 
         $Fields = $Line.Split('|')
-        # A well-formed record has the trailing '|', which gives one extra (empty) element after Media
-        if ($Fields.Count -eq ($FieldCount + 1) -and $Fields[-1] -eq '') {
-            $Fields = $Fields[0..($FieldCount - 1)]
-        }
-        elseif ($Fields.Count -eq $FieldCount) {
-            $MissingTrailing.Add($LineNumber)
-        }
-        else {
-            Write-Warning -Message ('eps_map line {0} has {1} fields instead of {2}; skipping it: {3}' -f $LineNumber, ($Fields.Count - 1), $FieldCount, $Line)
-            continue
-        }
 
         $Record = [ordered]@{}
         for ($i = 0; $i -lt $FieldCount; $i++) {
             $Record[$Script:EPSHeader[$i]] = $Fields[$i]
         }
         $Records.Add([pscustomobject]$Record)
-    }
-
-    if ($MissingTrailing.Count -gt 0) {
-        Write-Warning -Message ('{0} eps_map record(s) are missing the trailing "|" (first at line {1}); it is added back when the file is next written by this module' -f
-            $MissingTrailing.Count, $MissingTrailing[0])
     }
 
     @{

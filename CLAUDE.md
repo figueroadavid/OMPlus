@@ -92,9 +92,10 @@ To reload after editing: `Import-Module .\OMPlus.psd1 -Force`. The debugging tip
 
 - `Enable-OMServer`/`Disable-OMServer` use `Get-OMServerRoleService` to pick the services. They replaced
   `Enable/Disable-OMPrimaryMPS`, `Enable/Disable-OMTransformServer` and `Enable/Disable-OMPlusServer`.
-- `Get-OMInitialPrinterConfiguration` and `Update-OMCurrentPrinterList` maintain a `$Script:CurrentOMPrinterList`
-  cache that nothing else reads at present. `Update-OMPlusTypesConf` loads `$Script:TypesConf`, but most functions
-  read `types.conf` from disk themselves.
+- `Update-OMPlusTypesConf` loads `$Script:TypesConf`, but most functions read `types.conf` from disk themselves.
+- There is no cached printer list. `Get-OMInitialPrinterConfiguration` and `Update-OMCurrentPrinterList`, which kept
+  `$Script:CurrentOMPrinterList`, were removed. Use `Get-OMPrinterConfiguration -Property *` to read a printer's full
+  configuration.
 - `Show-OMPlusHealthCheck` is a work in progress. It tries to restart itself elevated and needs remoting to every server.
 - `Public\Test-Port.ps1`, `Test-PrinterPorts.ps1` and `Send-OMTestZPLPage.ps1` are generic network helpers, not
   OMPlus-specific.

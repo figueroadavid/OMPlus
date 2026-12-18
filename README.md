@@ -70,7 +70,7 @@ new `eps_map`.
 | Area | Functions |
 | :--- | :-------- |
 | **Server** | [Disable-OMServer](#disable-omserver), [Enable-OMServer](#enable-omserver), [Get-OMServerRole](#get-omserverrole), [Get-OMServerRoleService](#get-omserverroleservice), [Show-OMPlusHealthCheck](#show-omplushealthcheck) |
-| **Printers** | [Connect-OMPrinterURL](#connect-omprinterurl), [Disable-OMPrinter](#disable-omprinter), [Enable-OMPrinter](#enable-omprinter), [Get-OMCaseSensitivePrinterName](#get-omcasesensitiveprintername), [Get-OMDisabledDestination](#get-omdisableddestination), [Get-OMInitialPrinterConfiguration](#get-ominitialprinterconfiguration), [Get-OMPrinterConfiguration](#get-omprinterconfiguration), [Get-OMPrinterList](#get-omprinterlist), [New-OMPrinter](#new-omprinter), [Remove-OMPrinter](#remove-omprinter), [Send-OMTestPage](#send-omtestpage), [Set-OMPrinter](#set-omprinter), [Set-OMPrinterRedirection](#set-omprinterredirection), [Update-OMCurrentPrinterList](#update-omcurrentprinterlist) |
+| **Printers** | [Connect-OMPrinterURL](#connect-omprinterurl), [Disable-OMPrinter](#disable-omprinter), [Enable-OMPrinter](#enable-omprinter), [Get-OMCaseSensitivePrinterName](#get-omcasesensitiveprintername), [Get-OMDisabledDestination](#get-omdisableddestination), [Get-OMPrinterConfiguration](#get-omprinterconfiguration), [Get-OMPrinterList](#get-omprinterlist), [New-OMPrinter](#new-omprinter), [Remove-OMPrinter](#remove-omprinter), [Send-OMTestPage](#send-omtestpage), [Set-OMPrinter](#set-omprinter), [Set-OMPrinterRedirection](#set-omprinterredirection) |
 | **Bulk import** | [New-OMBulkImport](#new-ombulkimport), [New-OMSampleBulkImportFile](#new-omsamplebulkimportfile) |
 | **EPR records / eps_map** | [Get-OMEPR](#get-omepr), [Get-OMEPSMap](#get-omepsmap), [New-OMEPR](#new-omepr), [New-OMEPSMapBackup](#new-omepsmapbackup), [Remove-OMDuplicateEPR](#remove-omduplicateepr), [Remove-OMEPR](#remove-omepr), [Update-OMEPR](#update-omepr), [Update-OMTransformServer](#update-omtransformserver) |
 | **Drivers / types.conf** | [Get-OMDriverNames](#get-omdrivernames), [Get-OMTypeTable](#get-omtypetable), [Update-OMPlusTypesConf](#update-omplustypesconf) |
@@ -328,17 +328,6 @@ Media       :
 
 PS C:\> (Get-OMEPSMap -FilePath D:\Backup\eps_map.20261209_0900).EPSMap.Count
 ```
-
-[Back to top](#function-index)
-
----
-
-### Get-OMInitialPrinterConfiguration
-
-An earlier version of `Get-OMPrinterConfiguration`. Nothing else in the module uses it now.
-It takes `Printer` **(required)** and `Property` (default `Device`, `All`/`*`
-for everything), and returns the same kind of object as `Get-OMPrinterConfiguration`. Use
-`Get-OMPrinterConfiguration` in your own scripts.
 
 [Back to top](#function-index)
 
@@ -950,20 +939,6 @@ LAB-02      198.51.100.2      True   True   True    True
 
 ---
 
-### Update-OMCurrentPrinterList
-
-Refreshes the module's cached printer list (`$Script:CurrentOMPrinterList`) from the printer configurations, and returns
-the list. Nothing else in the module reads the cache at present.
-
-| Parameter | Description |
-| :-------- | :---------- |
-| `ShowProgress` | Shows a progress bar. |
-| `ShowProgressThreshold` | Shows progress only when there are more printers than this. Default `50`. |
-
-[Back to top](#function-index)
-
----
-
 ### Update-OMEPR
 
 Changes the fields you supply on an existing EPR and leaves the rest as they are. Tray, paper size and media names are
@@ -1045,6 +1020,8 @@ VERBOSE: The filehashes are identical for srvtran02; not running the update
 | `Get-OMPlusClientData` | Removed |
 | `Remove-OMSecondaryMPSPrinters`, `Sync-OMSecondaryPrinters` | `Remove-OMSecondaryMPSPrinter`, `Sync-OMSecondaryPrinter` (singular) |
 | `Add-OMPlusLocation`, `Get-OMPlusLocation`, `Remove-OMPlusLocation` | Moved to `Deprecated\` and no longer loaded |
+| `Get-OMInitialPrinterConfiguration` | `Get-OMPrinterConfiguration` (use `-Property *` for every setting) |
+| `Update-OMCurrentPrinterList` | Removed; the module no longer keeps a cached printer list. Use `Get-OMPrinterList -Filter * \| Get-OMPrinterConfiguration -Property *` |
 
 Parameter changes since the previous README:
 

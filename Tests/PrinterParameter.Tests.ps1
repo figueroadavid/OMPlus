@@ -1,7 +1,7 @@
 # Printer name parameters are called -Printer, with PrinterName kept as an alias for existing scripts
 BeforeDiscovery {
     $script:Commands = 'Connect-OMPrinterURL', 'Disable-OMPrinter', 'Enable-OMPrinter', 'Get-OMCaseSensitivePrinterName',
-        'Get-OMInitialPrinterConfiguration', 'Get-OMPrinterConfiguration', 'New-OMPrinter', 'Remove-OMPrinter', 'Remove-OMPrintJob',
+        'Get-OMPrinterConfiguration', 'New-OMPrinter', 'Remove-OMPrinter', 'Remove-OMPrintJob',
         'Send-OMTestPage', 'Set-OMPrinter', 'Set-OMPrinterRedirection' | ForEach-Object { @{ Command = $_; File = $_ } }
     $script:Commands += @{ Command = 'Sync-OMSecondaryPrinter'; File = 'Sync-OMSecondaryPrinter' }
 }
